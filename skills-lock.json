@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "decision-record": {
+      "commit": "d1376e76e998e4521f072725eee47668088ba305",
+      "computedHash": "b5314f1a53a321ddb8355dde740759c758f1db18c7a6c1b67757030d587d6a9b",
+      "skillPath": "skills/decision-record/SKILL.md",
+      "source": "mfxgu2i/agentic-decision-records",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
