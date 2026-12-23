@@ -1,27 +1,77 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
-const STATUSES = ["proposed", "accepted", "rejected", "deprecated", "superseded"];
+const STATUSES = ["proposed", "accepted", "deprecated", "superseded"];
 const LISTED_STATUSES = ["proposed", "accepted"];
 const RECORD_FILE = /^(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 const INDEX_LINE = /^- (\[proposed\] )?\[(.+)\]\(([^)]+)\) — (.+)$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INDEX_WARN_LINES = 150;
+const NON_RECORD_FILES = ["index.md", "readme.md"];
+
+const OPTIONS = ["--next-number", "--help"];
+const USAGE = `使い方: node check-decisions.mjs [--next-number | --help] [ディレクトリ]
+
+決定記録と索引の食い違いを調べます。食い違いがあれば終了コード1で終わります。
+ディレクトリを省略すると docs/decisions を調べます。プロジェクトのルートで実行してください。
+
+  --next-number  新しい記録に使う番号を表示する
+  --help         この説明を表示する`;
 
 const args = process.argv.slice(2);
+const unknownOption = args.find((arg) => arg.startsWith("-") && !OPTIONS.includes(arg));
+if (unknownOption) {
+  console.error(`「${unknownOption}」というオプションはありません\n\n${USAGE}`);
+  process.exit(1);
+}
+if (args.includes("--help")) {
+  console.log(USAGE);
+  process.exit(0);
+}
 const printNextNumber = args.includes("--next-number");
-const dir = args.find((arg) => !arg.startsWith("--")) ?? "docs/decisions";
+const dir = args.find((arg) => !arg.startsWith("-")) ?? "docs/decisions";
 
-function listRecordFiles() {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((name) => name !== "index.md" && name.endsWith(".md"))
-    .sort();
+if (!existsSync(dir)) {
+  console.error(`${dir} がありません。プロジェクトのルートで実行しているか確認してください`);
+  process.exit(1);
+}
+
+const dirEntries = readdirSync(dir);
+const files = dirEntries
+  .filter((name) => name.endsWith(".md") && !NON_RECORD_FILES.includes(name.toLowerCase()))
+  .sort();
+
+function readText(path) {
+  return readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+}
+
+function git(...gitArgs) {
+  return execFileSync("git", ["-C", dir, ...gitArgs], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: Infinity,
+  });
+}
+
+function listRecordFilesInGitHistory() {
+  try {
+    if (git("rev-parse", "--is-shallow-repository").trim() === "true") {
+      console.error("警告: 手元に Git の履歴が一部しかないため、削除した記録の番号と重複する可能性があります");
+    }
+    return git("log", "--all", "-m", "--relative", "--no-renames", "--diff-filter=A", "--name-only", "--format=", "-z", "--", ".")
+      .split("\0")
+      .map((path) => path.trim())
+      .filter((path) => !path.includes("/"));
+  } catch {
+    console.error("警告: Git の履歴を読めないため、削除した記録の番号と重複する可能性があります");
+    return [];
+  }
 }
 
 function nextNumber(files) {
-  const numbers = files.map((name) => Number(name.slice(0, 4))).filter(Number.isInteger);
+  const numbers = files.flatMap((name) => name.match(/^(\d{4})-.*\.md$/)?.[1] ?? []).map(Number);
   return String(Math.max(0, ...numbers) + 1).padStart(4, "0");
 }
 
@@ -44,23 +94,49 @@ function parseRecord(text) {
     keys.push(pair[1]);
     fields[pair[1]] = unquote(pair[2]);
   }
-  const heading = text.slice(match[0].length).match(/^# (.+)$/m);
-  return { keys, fields, heading: heading?.[1].trim() };
+  const body = text.slice(match[0].length);
+  const heading = body.match(/^# (.+)$/m);
+  return { keys, fields, heading: heading?.[1].trim(), links: listRecordLinks(body) };
+}
+
+function listRecordLinks(body) {
+  const prose = body
+    .replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1/gm, "")
+    .replace(/(`+)[^\n]*?\1/g, "");
+  return [...prose.matchAll(/\]\(([^)\s#]+\.md)(?=[)\s#])/g)]
+    .map((match) => match[1])
+    .filter((link) => !/^(?:[a-z]+:|\/)/i.test(link))
+    .filter((link) => isInRecordDir(link) || RECORD_FILE.test(basename(link)));
+}
+
+function isInRecordDir(link) {
+  return dirname(resolve(dir, link)) === resolve(dir);
+}
+
+function linkTargetExists(link) {
+  if (isInRecordDir(link)) return dirEntries.includes(basename(link));
+  return existsSync(resolve(dir, link));
 }
 
 function checkRecord(name, record, fileNames, errors) {
   const { keys, fields } = record;
   if (keys.slice(0, 3).join(",") !== "description,status,date") {
-    errors.push(`${name}: frontmatter の先頭が description、status、date の順になっていません`);
+    errors.push(`${name}: frontmatter の先頭が description・status・date の順になっていません`);
   }
   if (!fields.description) errors.push(`${name}: description がありません`);
-  if (!STATUSES.includes(fields.status)) {
+  if (fields.status === "rejected") {
+    errors.push(`${name}: rejected は廃止したステータスです。「〜しない」という結論の accepted に直すか、記録を削除するかをユーザーに確認してください`);
+  } else if (!STATUSES.includes(fields.status)) {
     errors.push(`${name}: status「${fields.status ?? ""}」は定義されたステータスではありません`);
   }
   if (!DATE.test(fields.date ?? "")) {
     errors.push(`${name}: date が YYYY-MM-DD の形式ではありません`);
   }
   if (!record.heading) errors.push(`${name}: 本文に「# 見出し」がありません`);
+
+  for (const link of record.links) {
+    if (!linkTargetExists(link)) errors.push(`${name}: リンク先「${link}」が存在しません`);
+  }
 
   if (fields.status === "superseded") {
     if (!fields.superseded_by) {
@@ -80,7 +156,7 @@ function checkIndex(records, errors, warnings) {
     errors.push("index.md がありません");
     return;
   }
-  const lines = readFileSync(indexPath, "utf8").split("\n");
+  const lines = readText(indexPath).split("\n");
   if (lines.length > INDEX_WARN_LINES) {
     warnings.push(`index.md が${lines.length}行あります。廃止できる古い決定記録がないか、ユーザーに見直しを提案してください`);
   }
@@ -129,16 +205,9 @@ function checkIndex(records, errors, warnings) {
   }
 }
 
-const files = listRecordFiles();
-
 if (printNextNumber) {
-  console.log(nextNumber(files));
+  console.log(nextNumber([...files, ...listRecordFilesInGitHistory()]));
   process.exit(0);
-}
-
-if (!existsSync(dir)) {
-  console.error(`${dir} がありません`);
-  process.exit(1);
 }
 
 const errors = [];
@@ -156,7 +225,7 @@ for (const name of files) {
     seenNumbers.set(fileMatch[1], name);
   }
 
-  const record = parseRecord(readFileSync(join(dir, name), "utf8"));
+  const record = parseRecord(readText(join(dir, name)));
   if (!record) {
     errors.push(`${name}: frontmatter がありません`);
     continue;
