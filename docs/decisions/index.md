@@ -1,6 +1,12 @@
 # backlog-agent-runner の決定事項
 
-- [常駐プロセスが依頼ごとにコンテナを起動する](0001-resident-process-launches-container-per-request.md) — 常駐プロセスの動かし方や、依頼を受けてから実行するまでの流れを変える前に読む
-- [依頼は常駐プロセスが Backlog をポーリングして取りに行く](0002-poll-backlog-for-requests.md) — 依頼の受け付け方、Backlog を見に行く間隔、Backlog API の呼び方を変える前に読む
-- [依頼ごとの環境は使い捨てにし、同じ課題でも作り直す](0003-disposable-environment-per-request.md) — コンテナや作業ディレクトリを残す、使い回す、作り方を変える前に読む
-- [エージェントに記憶を持たせず、Backlog を経緯にする](0004-no-agent-memory.md) — 会話の再開、作業をまたぐメモ、エージェントの記憶の仕組みを足す前に読む
+- [常駐プロセスが依頼ごとにサンドボックスを起動する](0001-resident-process-launches-sandbox-per-request.md) — 常駐プロセスの動かし方や、依頼を受けてから実行するまでの流れを変える前に読む
+- [依頼は常駐プロセスが Backlog をポーリングして取りに行く](0002-poll-backlog-for-requests.md) — 依頼の受け付け方・Backlog を見に行く間隔・Backlog API の呼び方を変える前に読む
+- [サンドボックスには、Docker コンテナを使う](0003-use-docker-container-as-sandbox.md) — エージェントを隔離する方法や、コンテナに与える権限とフォルダを変える前に読む
+- [依頼をまたいで環境も記憶も持ち越さず、経緯は Backlog にだけ残す](0004-nothing-carried-over-between-requests.md) — サンドボックスや作業ディレクトリ、会話の履歴やメモなど、依頼をまたいで何かを残す前に読む
+- [コンテナには Backlog の認証情報を渡さない](0005-no-backlog-credentials-in-container.md) — コンテナに渡す値・Backlog の読み書きの担当・Backlog Git の取得と push の担当を変える前に読む
+- [コンテナからの通信はプロキシで制限し、通信先をプロジェクトごとに設定できるようにする](0006-restrict-traffic-via-proxy.md) — コンテナからの通信先や、通信を制限する方法を変える前に読む
+- [ハーネスはイメージで決め、ハーネスごとの違いはイメージの中で吸収する](0007-harness-chosen-by-image-via-run-agent.md) — ハーネスの追加や差し替え、コンテナの起動の仕方、イメージに求めることを変える前に読む
+- [共通ルールは、ハーネスのシステムプロンプトに入れて渡す](0008-common-rules-in-system-prompt.md) — エージェントへの指示の渡し方や、共通ルールの置き場所を変える前に読む
+- [proposed] [エージェントからの要求と作業の成果を、コンテナと受け渡す方法を決める](0009-exchange-between-agent-and-daemon.md) — 常駐プロセスへの要求とその応答や、作業の成果を、コンテナと受け渡す方法を変える前に読む
+- [エージェントから常駐プロセスへの要求は、コンテナの MCP のサーバーが取り次ぎ、処理は常駐プロセスが持つ](0010-agent-daemon-exchange-via-mcp-relay.md) — エージェントが常駐プロセスに頼む処理や、そのためのツールを追加する前に読む
