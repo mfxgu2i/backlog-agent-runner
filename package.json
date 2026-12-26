@@ -1,0 +1,22 @@
+{
+  "name": "backlog-agent-runner",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test \"test/unit/**/*.test.ts\"",
+    "test:docker": "node --test \"test/docker/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32",
+    "yaml": "2.9",
+    "zod": "4.6"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "7.1"
+  }
+}
