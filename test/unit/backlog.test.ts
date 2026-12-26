@@ -97,14 +97,16 @@ test('更新のあとも担当者が変わっていなければ失敗する', as
 test('自分、プロジェクト、参加者、リポジトリを取得する', async () => {
   backlog.projectId = 7;
   assert.deepEqual(await client.getMyself(), AI);
-  assert.equal(await client.getProjectId('PROJ'), 7);
+  assert.deepEqual(await client.getProject('PROJ'), { id: 7, projectKey: 'PROJ' });
   assert.deepEqual(await client.getProjectUsers('PROJ'), [{ ...AI }]);
   assert.equal(await client.getRepositorySshUrl(project), backlog.sshUrl);
+  assert.deepEqual(await client.getRepositories('PROJ'), [{ name: 'website', sshUrl: backlog.sshUrl }]);
   assert.deepEqual(backlog.requests.map((each) => `${each.method} ${each.path}`), [
     'GET /api/v2/users/myself',
     'GET /api/v2/projects/PROJ',
     'GET /api/v2/projects/PROJ/users',
     'GET /api/v2/projects/PROJ/git/repositories/website',
+    'GET /api/v2/projects/PROJ/git/repositories',
   ]);
 });
 

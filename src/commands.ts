@@ -2,6 +2,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { messageOf } from './daemon/error-message.ts';
 import { log, start } from './daemon/main.ts';
+import { init } from './init/init.ts';
+import { terminalPrompter } from './init/prompter.ts';
 
 const USAGE = `使い方:
   backlog-agent-runner init               質問に答えて、設定を作る
@@ -21,8 +23,14 @@ async function startOrExit(): Promise<never> {
   }
 }
 
+function initFromTerminal(): Promise<void> {
+  if (!process.stdin.isTTY) throw new Error('init は質問に答えて設定を作るので、端末で実行してください');
+  return init({ directory: directory(), prompter: terminalPrompter(process.stdin, process.stdout) });
+}
+
 export async function runCommand(args: string[]): Promise<void> {
   switch (args.join(' ')) {
+    case 'init': return initFromTerminal();
     case 'start': return startOrExit();
     default: throw new Error(USAGE);
   }

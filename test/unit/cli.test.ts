@@ -38,6 +38,12 @@ test('start は、ホームの下の設定を読み、失敗した理由を時�
   assert.ok(stderr.includes(join(home, '.backlog-agent-runner', 'config.yaml')), stderr);
 });
 
+test('init は、端末でなければ、理由を示して終わる', async () => {
+  const { code, stderr } = await runCli('init');
+  assert.equal(code, 1);
+  assert.match(stderr, /端末/);
+});
+
 test('Node.js の版が足りなければ、必要な版を示す', () => {
   assert.match(nodeVersionProblem('24.9.0') ?? '', /26[\s\S]*24\.9\.0/);
   assert.equal(nodeVersionProblem('26.0.0'), undefined);

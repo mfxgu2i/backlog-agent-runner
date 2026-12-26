@@ -64,7 +64,7 @@ export async function start({ directory, env, backlogBaseUrl }: {
   const ai = await client.getMyself();
   const projects: { id: number; config: ProjectConfig }[] = [];
   for (const project of config.projects) {
-    projects.push({ id: await client.getProjectId(project.key), config: project });
+    projects.push({ id: (await client.getProject(project.key)).id, config: project });
   }
 
   const label = `backlog-agent-runner=${ai.id}`;

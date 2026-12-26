@@ -27,6 +27,17 @@ function killGroup({ pid }: ChildProcess): void {
   }
 }
 
+const gitEnvironment = (): NodeJS.ProcessEnv => ({
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_ALLOC_LIMIT: '1g',
+  GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND,
+  SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK,
+});
+
 export class Git {
   #timeoutsMs: typeof DEFAULT_TIMEOUTS_MS;
   #running = new Set<ChildProcess>();
@@ -45,6 +56,14 @@ export class Git {
     const required = REQUIRED_VERSION;
     if (major > required.major || (major === required.major && minor >= required.minor)) return;
     throw new Error(`Git ${required.major}.${required.minor} 以降が必要です（いまは ${version}）`);
+  }
+
+  async connectWithTerminal(url: string): Promise<void> {
+    const child = spawn('git', ['ls-remote', '--', url], {
+      env: gitEnvironment(), stdio: ['inherit', 'ignore', 'inherit'],
+    });
+    const [code, signal] = await once(child, 'close');
+    if (code !== 0) throw new Error(`git ls-remote -- ${url} に失敗しました（${signal ?? `終了コード ${code}`}）`);
   }
 
   async remoteBranches(url: string): Promise<{ branches: string[]; defaultBranch: string | undefined }> {
@@ -141,16 +160,7 @@ export class Git {
     { timeoutMs = this.#timeoutsMs.other, input }: RunOptions = {},
   ): Promise<T> {
     const child = spawn('git', args, {
-      env: {
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        GIT_CONFIG_GLOBAL: '/dev/null',
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_TERMINAL_PROMPT: '0',
-        GIT_ALLOC_LIMIT: '1g',
-        GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND,
-        SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK,
-      },
+      env: gitEnvironment(),
       detached: true,
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     });

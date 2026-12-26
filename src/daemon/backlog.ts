@@ -39,9 +39,12 @@ export class BacklogClient {
     return this.#json('GET', '/api/v2/users/myself');
   }
 
-  async getProjectId(projectKey: string): Promise<number> {
-    const project = await this.#json<{ id: number }>('GET', `/api/v2/projects/${projectKey}`);
-    return project.id;
+  getProject(projectIdOrKey: string): Promise<{ id: number; projectKey: string }> {
+    return this.#json('GET', `/api/v2/projects/${encodeURIComponent(projectIdOrKey)}`);
+  }
+
+  getRepositories(projectKey: string): Promise<{ name: string; sshUrl: string }[]> {
+    return this.#json('GET', `/api/v2/projects/${projectKey}/git/repositories`);
   }
 
   getProjectUsers(projectIdOrKey: string): Promise<User[]> {

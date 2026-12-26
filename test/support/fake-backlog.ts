@@ -25,6 +25,7 @@ export class FakeBacklog {
   users: User[] = [AI];
   attachments = new Map<number, Uint8Array>();
   projectId = 1;
+  repositories = new Map([['PROJ', ['website']]]);
   sshUrl = 'example@example.git.backlog.jp:/PROJ/website.git';
   minIdIsInclusive = false;
   ignoreAssigneeChange = false;
@@ -90,7 +91,16 @@ export class FakeBacklog {
     let match: RegExpExecArray | null;
 
     if (route === 'GET /users/myself') return send(response, 200, this.ai);
-    if (/^GET \/projects\/[^/]+$/.test(route)) return send(response, 200, { id: this.projectId });
+    if ((match = /^GET \/projects\/([^/]+)$/.exec(route))) {
+      const projectKey = match[1] === String(this.projectId) ? 'PROJ' : match[1]!;
+      if (!this.repositories.has(projectKey)) {
+        return send(response, 404, { errors: [{ message: 'プロジェクトがありません' }] });
+      }
+      return send(response, 200, { id: this.projectId, projectKey });
+    }
+    if ((match = /^GET \/projects\/([^/]+)\/git\/repositories$/.exec(route))) {
+      return send(response, 200, this.repositories.get(match[1]!)!.map((name) => ({ name, sshUrl: this.sshUrl })));
+    }
     if (/^GET \/projects\/[^/]+\/users$/.test(route)) return send(response, 200, this.users);
     if (/^GET \/projects\/[^/]+\/git\/repositories\/[^/]+$/.test(route)) {
       return send(response, 200, { sshUrl: this.sshUrl });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { Config } from '../../src/daemon/config.ts';
 import { baseImage, prepareImages } from '../../src/daemon/images.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
+import { failBuilds, installFakeDocker } from '../support/fake-docker.ts';
 import { project } from '../support/fixtures.ts';
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -16,21 +17,6 @@ let root: string;
 let binDir: string;
 let directory: string;
 
-const fakeDocker = `#!${process.execPath}
-const fs = require('node:fs');
-const args = process.argv.slice(2);
-const built = (tag) => __dirname + '/' + encodeURIComponent(tag);
-fs.appendFileSync(__dirname + '/calls', JSON.stringify(args) + '\\n');
-if (args[0] === 'build') {
-  if (fs.existsSync(__dirname + '/fail-build')) process.exit(1);
-  fs.writeFileSync(built(args[args.indexOf('--tag') + 1]), '');
-}
-if (args[0] === 'image') {
-  const name = args.at(-1);
-  if (fs.existsSync(built(name))) console.log('id-of-' + name);
-}
-`;
-
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'images-')));
   binDir = join(root, 'bin');
@@ -38,8 +24,7 @@ beforeEach(async () => {
   await mkdir(binDir);
   await mkdir(join(directory, 'site'), { recursive: true });
   await writeFile(join(directory, '.env'), 'KEY=value\n');
-  await writeFile(join(binDir, 'docker'), fakeDocker);
-  await chmod(join(binDir, 'docker'), 0o755);
+  await installFakeDocker(binDir);
   process.env.PATH = `${binDir}${delimiter}${originalPath}`;
 });
 
@@ -130,7 +115,7 @@ test('.env がなければ、設定のディレクトリの Dockerfile も使え
 
 test('ビルドに失敗したら、どのイメージかを示して失敗する', async () => {
   await prepareImages({ directory, config: configWith(project) });
-  await writeFile(join(binDir, 'fail-build'), '');
+  await failBuilds(binDir);
   await assert.rejects(prepareImages({ directory, config: withDockerfile('site/Dockerfile') }),
     /backlog-agent-runner-project:PROJ のビルドに失敗しました/);
 });
