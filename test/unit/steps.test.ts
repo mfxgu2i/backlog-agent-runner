@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { BacklogClient } from '../../src/daemon/backlog.ts';
+import type { Config } from '../../src/daemon/config.ts';
+import { Git } from '../../src/daemon/git.ts';
+import { processIssue, type IssueRequest, type Steps } from '../../src/daemon/process-issue.ts';
+import { removeTree } from '../../src/daemon/remove-tree.ts';
+import { createSteps } from '../../src/daemon/steps.ts';
+import { FakeBacklog } from '../support/fake-backlog.ts';
+import { AI, comment, issue, pullRequest, pullRequestComment } from '../support/fixtures.ts';
+
+const KEY = 'sk-test-0123456789';
+const submitted = { title: `件名 ${KEY}`, description: `説明 ${KEY}`, report: '報告' };
+const gitEnvironment = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+const git = (...args: string[]) => execFileSync('git', args, { env: gitEnvironment, encoding: 'utf8' }).trim();
+
+const fakeDocker = (behavior: string) => `#!${process.execPath}
+const fs = require('node:fs');
+const { setTimeout: sleep } = require('node:timers/promises');
+const { execFileSync } = require('node:child_process');
+const [command, ...args] = process.argv.slice(2);
+const state = (name) => __dirname + '/' + name;
+if (command === 'create') fs.writeFileSync(state('created.json'), JSON.stringify({ args, env: process.env }));
+if (command === 'inspect') console.log(JSON.stringify({ Status: 'exited', ExitCode: Number(fs.readFileSync(state('exit-code'))), Error: '' }));
+if (command === 'rm' && fs.existsSync(state('pid'))) {
+  process.kill(Number(fs.readFileSync(state('pid'), 'utf8')), 'SIGKILL');
+  fs.rmSync(state('pid'));
+}
+if (command === 'start') {
+  fs.writeFileSync(state('pid'), String(process.pid));
+  process.on('exit', (code) => {
+    fs.rmSync(state('pid'));
+    fs.writeFileSync(state('exit-code'), String(code));
+  });
+  const { args, env } = JSON.parse(fs.readFileSync(state('created.json'), 'utf8'));
+  const mounts = Object.fromEntries(args.filter((each) => each.startsWith('type=bind,')).map((each) => {
+    const fields = Object.fromEntries(each.split(',').map((field) => field.split('=')));
+    return [fields.target, fields.source];
+  }));
+  if (args.includes('bundle')) {
+    const target = mounts['/out'] + '/commits.bundle';
+    execFileSync('git', ['-C', mounts['/src/repo'], 'bundle', 'create', '--quiet', target, args.at(-1)]);
+    process.exit(0);
+  }
+  const request = (body, name = '11111111-1111-4111-8111-111111111111.json') => {
+    fs.writeFileSync(mounts['/work/requests'] + '/' + name, JSON.stringify(body));
+    return mounts['/work/responses'] + '/' + name;
+  };
+  ${behavior}
+}
+`;
+
+const working = `
+  process.stdout.write('key=' + env.LLM_API_KEY + '\\n');
+  const repo = mounts['/work/repo'];
+  fs.writeFileSync(repo + '/added.txt', 'added');
+  const git = (...rest) => execFileSync('git', ['-C', repo, ...rest], {
+    env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  });
+  git('add', 'added.txt');
+  git('commit', '--quiet', '-m', 'agent');
+  request(${JSON.stringify({ tool: 'submit', arguments: submitted })});
+  setInterval(() => {}, 1000);
+`;
+
+const useDocker = (behavior: string) => writeFile(join(binDir, 'docker'), fakeDocker(behavior), { mode: 0o755 });
+
+let root: string;
+let remote: string;
+let dataDir: string;
+let binDir: string;
+let backlog: FakeBacklog;
+let config: Config;
+let steps: Steps;
+let request: IssueRequest;
+const originalPath = process.env.PATH;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'steps-'));
+  remote = join(root, 'remote.git');
+  dataDir = join(root, 'data');
+  binDir = join(root, 'bin');
+  for (const each of [binDir, join(dataDir, 'work'), join(dataDir, 'logs')]) await mkdir(each, { recursive: true });
+  const seed = join(root, 'seed');
+  git('init', '--quiet', '--bare', '--initial-branch=main', remote);
+  git('init', '--quiet', '--initial-branch=main', seed);
+  git('-C', seed, '-c', 'user.name=seed', '-c', 'user.email=seed@example.com', '-c', 'commit.gpgsign=false',
+    'commit', '--quiet', '--allow-empty', '-m', 'seed');
+  git('-C', seed, 'push', '--quiet', remote, 'main', 'main:staging');
+  await useDocker(working);
+  process.env.PATH = `${binDir}${delimiter}${originalPath}`;
+
+  backlog = await FakeBacklog.start();
+  backlog.sshUrl = remote;
+  backlog.attachments.set(7, new TextEncoder().encode('添付の中身'));
+  const target = issue({ issueKey: 'PROJ-1', attachments: [{ id: 7, name: '../a.txt' }] });
+  backlog.issues = [target];
+  const project = {
+    key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', image: 'proj-image', verify: 'none',
+  };
+  config = {
+    backlog: { host: 'example.backlog.jp' }, dataDir, pollSeconds: 60,
+    limits: { workMinutes: 1, verifyMinutes: 1, usd: 5 }, projects: [project],
+  };
+  steps = createSteps({
+    client: new BacklogClient({ baseUrl: backlog.url, apiKey: FakeBacklog.API_KEY }),
+    git: new Git(), config, ai: AI, llmApiKey: KEY, label: 'test-label',
+  });
+  request = { issue: target, comments: [comment({ content: '頼みます' })], project, requester: { id: 20, name: '依頼者' } };
+});
+
+afterEach(async () => {
+  process.env.PATH = originalPath;
+  await backlog.close();
+  await removeTree(root);
+});
+
+async function prepare() {
+  const workspace = steps.createWorkspace(request);
+  return { workspace, origin: await steps.prepare(request, workspace) };
+}
+
+async function readLog(): Promise<string> {
+  const names = await readdir(join(dataDir, 'logs'));
+  assert.equal(names.length, 1);
+  assert.match(names[0] ?? '', /^PROJ-1-\d{8}T\d{9}Z\.log$/);
+  return readFile(join(dataDir, 'logs', names[0] ?? ''), 'utf8');
+}
+
+test('準備から後片付けまでを、部品をつないで進める', async () => {
+  const { workspace, origin } = await prepare();
+  assert.equal(workspace.branch, 'feature/PROJ-1');
+  assert.deepEqual(origin, { repositoryUrl: remote, startCommit: git('-C', remote, 'rev-parse', 'main') });
+  assert.equal(await readFile(join(workspace.materials, 'attachments', '7-.._a.txt'), 'utf8'), '添付の中身');
+  assert.match(await readFile(join(workspace.materials, 'comments.md'), 'utf8'), /頼みます/);
+
+  const run = await steps.runAgent(request, workspace);
+  assert.deepEqual(run, { accepted: { tool: 'submit', arguments: submitted }, exitCode: undefined, timedOut: false });
+  const { args, env } = JSON.parse(await readFile(join(binDir, 'created.json'), 'utf8')) as {
+    args: string[]; env: Record<string, string>;
+  };
+  assert.equal(args.at(-1), 'run-agent');
+  assert.ok(args.includes('proj-image'));
+  assert.match(args[args.indexOf('--name') + 1] ?? '', /^backlog-agent-work-[0-9a-f-]{36}$/);
+  assert.equal(args[args.indexOf('--label') + 1], 'test-label');
+  assert.deepEqual(args.flatMap((each, index) => (args[index - 1] === '--mount' ? [each] : [])), [
+    `type=bind,source=${workspace.repo},target=/work/repo`,
+    `type=bind,source=${workspace.materials},target=/work/materials,readonly`,
+    `type=bind,source=${workspace.requests},target=/work/requests`,
+    `type=bind,source=${workspace.responses},target=/work/responses,readonly`,
+  ]);
+  const passed = args.flatMap((each, index) => (args[index - 1] === '--env' ? [each] : []));
+  assert.deepEqual(Object.fromEntries(passed.map((name) => [name, env[name]])), {
+    LLM_API_KEY: KEY, LLM_BUDGET_USD: '5',
+    GIT_AUTHOR_NAME: AI.name, GIT_AUTHOR_EMAIL: AI.mailAddress,
+    GIT_COMMITTER_NAME: AI.name, GIT_COMMITTER_EMAIL: AI.mailAddress,
+  });
+
+  const { commit, hasNewCommits } = await steps.importCommits(request, workspace, origin);
+  assert.equal(hasNewCommits, true);
+  const verification = await steps.verify(request, workspace, commit);
+  assert.deepEqual(verification, { kind: 'skipped' });
+  await steps.push(workspace);
+  assert.equal(git('-C', remote, 'rev-parse', 'feature/PROJ-1'), commit);
+
+  const opened = await steps.openPullRequest(request, workspace, submitted, verification, { isUnchanged: false });
+  assert.deepEqual(opened, { url: `${backlog.url}/git/PROJ/website/pullRequests/1`, change: 'created' });
+  const sent = backlog.requests.find((each) => each.method === 'POST')?.body;
+  assert.deepEqual(sent, {
+    summary: '件名 ***',
+    description: '説明 ***\n\nこのプロジェクトには検証の設定がないので、検証していません。\n\n関連する課題: PROJ-1',
+    base: 'staging', branch: 'feature/PROJ-1', issueId: String(request.issue.id), assigneeId: '20',
+  });
+
+  await steps.report(request, workspace, { kind: 'pullRequest', ...opened, report: `報告 ${KEY}`, verification });
+  assert.equal(backlog.updates[0]?.assigneeId, '20');
+  assert.match(backlog.updates[0]?.comment ?? '', /報告 \*\*\*/);
+  await steps.discard(workspace);
+  assert.deepEqual(await readdir(join(dataDir, 'work')), []);
+
+  const log = await readLog();
+  assert.doesNotMatch(log, new RegExp(KEY));
+  assert.match(log, /^key=\*\*\*\n/);
+  assert.match(log, /Z 結果: PR を作りました。\n/);
+});
+
+for (const [name, isUnchanged, updates] of [
+  ['コミットが増えていれば、件名と説明を置き換える', false, [{
+    summary: '件名 ***',
+    description: '説明 ***\n\nこのプロジェクトには検証の設定がないので、検証していません。\n\n関連する課題: PROJ-1',
+  }]],
+  ['コミットが増えていなければ、件名と説明を変えない', true, []],
+] as const) {
+  test(`開いている PR があれば、作らずにその URL を返し、${name}`, async () => {
+    backlog.pullRequests = [pullRequest({ number: 3 })];
+    const { workspace } = await prepare();
+    const opened = await steps.openPullRequest(request, workspace, submitted, { kind: 'skipped' }, { isUnchanged });
+    assert.deepEqual(opened, { url: `${backlog.url}/git/PROJ/website/pullRequests/3`, change: isUnchanged ? 'unchanged' : 'updated' });
+    assert.ok(!backlog.requests.some((each) => each.method === 'POST'));
+    const sent = backlog.requests.filter((each) => each.method === 'PATCH');
+    assert.deepEqual(sent.map((each) => each.body), updates);
+  });
+}
+
+test('課題用ブランチの PR に付いたコメントを、資料に入れる', async () => {
+  backlog.pullRequests = [pullRequest({ number: 3 })];
+  backlog.pullRequestComments.set(3, [pullRequestComment({ content: 'ここを直してください' })]);
+  const { workspace } = await prepare();
+  assert.match(await readFile(join(workspace.materials, 'pull-request-comments.md'), 'utf8'), /^# PR #3（Open）\n[^]*ここを直してください\n$/);
+});
+
+test('開いている PR が2つあれば、新しいほうを置き換える', async () => {
+  backlog.pullRequests = [pullRequest({ number: 9 }), pullRequest({ number: 3 })];
+  const opened = await steps.openPullRequest(
+    request, steps.createWorkspace(request), submitted, { kind: 'skipped' }, { isUnchanged: false });
+  assert.match(opened.url, /\/pullRequests\/9$/);
+});
+
+for (const [name, status, expected] of [
+  ['閉じた PR しかない', 2, true], ['開いている PR がある', 1, false],
+] as const) {
+  test(`${name}ことを、課題用ブランチと統合先で調べる`, async () => {
+    backlog.pullRequests = [pullRequest({ status: { id: status, name: '状態' } })];
+    assert.equal(await steps.hasOnlyClosedPullRequests(request, steps.createWorkspace(request)), expected);
+  });
+}
+
+test('失敗の理由は、伏せ字にしてから、課題には短くして、ログには全文を書く', async () => {
+  const reason = `${KEY}${'長'.repeat(4990)}${KEY}終わり`;
+  await steps.report(request, steps.createWorkspace(request), { kind: 'failure', stage: '準備', reason });
+  assert.equal(backlog.updates[0]?.assigneeId, '20');
+  assert.match(backlog.updates[0]?.comment ?? '', /\n\n\*\*\*長{4990}\*\*\*終わり$/);
+
+  await steps.report(request, steps.createWorkspace(request), { kind: 'failure', stage: '準備', reason: `${'長'.repeat(4990)}${KEY}${'長'.repeat(10)}` });
+  assert.match(backlog.updates[1]?.comment ?? '', /\n\n長{4990}\*\*\*長{7}\n（長いので、以降は省きました）$/);
+  assert.match(await readFile(join(dataDir, 'logs', (await readdir(join(dataDir, 'logs'))).at(-1) ?? ''), 'utf8'),
+    /結果: 準備で失敗しました\n長{4990}\*\*\*長{10}\n/);
+});
+
+test('統合先のブランチがなければ、エージェントを動かさずに失敗を報告する', async () => {
+  request.project = { ...request.project, targetBranch: 'stagign' };
+  await processIssue(request, steps, config.limits);
+  assert.deepEqual(await readdir(binDir), ['docker']);
+  assert.equal(backlog.updates.length, 1);
+  assert.match(backlog.updates[0]?.comment ?? '', /^準備で失敗した[\s\S]*Backlog Git に stagign ブランチがありません。/);
+  assert.equal(backlog.updates[0]?.assigneeId, '20');
+  assert.deepEqual(await readdir(join(dataDir, 'work')), []);
+});
+
+test('応答を書けなければ、コンテナを止めてから失敗する', { timeout: 20_000 }, async () => {
+  const { workspace } = await prepare();
+  await useDocker(`
+    fs.rmSync(mounts['/work/responses'], { recursive: true });
+    request({ tool: 'ask', arguments: { question: '質問' } });
+    setInterval(() => {}, 1000);
+  `);
+  await assert.rejects(steps.runAgent(request, workspace), { code: 'ENOENT' });
+});
+
+test('要求を受け付けたら、動き続けるコンテナを、時間切れを待たずに止める', async () => {
+  const { workspace } = await prepare();
+  await useDocker(`
+    request({ tool: 'ask', arguments: { question: '質問' } });
+    setInterval(() => {}, 1000);
+  `);
+  const run = await steps.runAgent(request, workspace);
+  assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: undefined, timedOut: false });
+  const [response] = await readdir(workspace.responses);
+  assert.equal(JSON.parse(await readFile(join(workspace.responses, response ?? ''), 'utf8')).accepted, true);
+});
+
+test('断った要求では、コンテナを止めない', { timeout: 20_000 }, async () => {
+  const { workspace } = await prepare();
+  await useDocker(`
+    (async () => {
+      for (const name of ['1', '2'].map((each) => each.repeat(8) + '-1111-4111-8111-111111111111.json')) {
+        const response = request({ tool: 'ask', arguments: {} }, name);
+        while (!fs.existsSync(response)) await sleep(20);
+      }
+      process.exit(3);
+    })();
+  `);
+  const run = await steps.runAgent(request, workspace);
+  assert.deepEqual(run, { accepted: undefined, exitCode: 3, timedOut: false });
+});
+
+test('コンテナが終わる直前の要求も受け付ける', async () => {
+  const { workspace } = await prepare();
+  await useDocker(`
+    request({ tool: 'ask', arguments: { question: '質問' } });
+    process.exit(1);
+  `);
+  const run = await steps.runAgent(request, workspace);
+  assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: 1, timedOut: false });
+});
+
+test('報告に失敗したら例外を投げる', async () => {
+  backlog.failNext(500);
+  await assert.rejects(
+    steps.report(request, steps.createWorkspace(request), { kind: 'question', question: '質問' }), /500/);
+});
+
+test('課題と PR には、制御文字を除いてから伏せ字にした文を送り、件名は1行にする', async () => {
+  const workspace = steps.createWorkspace(request);
+  const split = `${KEY.slice(0, 5)}\x00${KEY.slice(5)}`;
+  const dirty = `\x1b[31m赤\x1b[0m\x07\r\n\t${split}\x9f`;
+  await steps.openPullRequest(
+    request, workspace, { title: `件\n\n名\u2028\x08${split}`, description: dirty, report: '報告' }, { kind: 'skipped' }, { isUnchanged: false });
+  const sent = backlog.requests.find((each) => each.method === 'POST')?.body;
+  assert.equal(sent?.summary, '件 名 ***');
+  assert.ok(sent?.description?.startsWith('赤\n\t***\n\n'), JSON.stringify(sent?.description));
+
+  await steps.report(request, workspace, { kind: 'question', question: dirty });
+  assert.match(backlog.updates[0]?.comment ?? '', /\n\n赤\n\t\*\*\*$/);
+});
+
+for (const [name, outcome] of [
+  ['報告', { kind: 'noChange', hasClosedPullRequest: false, report: 'a\x00b' }],
+  ['失敗の理由', { kind: 'failure', stage: '作業', reason: 'a\x00b' }],
+] as const) {
+  test(`${name}の制御文字を除いて送る`, async () => {
+    await steps.report(request, steps.createWorkspace(request), outcome);
+    assert.match(backlog.updates[0]?.comment ?? '', /\n\nab$/);
+  });
+}

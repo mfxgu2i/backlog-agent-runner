@@ -1,0 +1,54 @@
+import type { SubmitRequest } from '../shared/exchange.ts';
+import type { Outcome, PullRequestChange } from './process-issue.ts';
+import type { Verification } from './verify.ts';
+
+const REASON_LIMIT = 5000;
+
+export const NO_REQUESTER_COMMENT =
+  '担当者を戻す相手が分からないので、作業を始めませんでした。プロジェクトのメンバーのアカウントで、担当者を設定し直してください。';
+
+const pullRequestHeadlines: Record<PullRequestChange, string> = {
+  created: 'PR を作りました。',
+  updated: 'PR を更新しました。',
+  unchanged: '今回は新しいコミットがないので、PR は変わっていません。',
+};
+
+const verificationLine = (verification: Verification) =>
+  verification.kind === 'passed'
+    ? `検証に合格しました（${verification.command}）。`
+    : 'このプロジェクトには検証の設定がないので、検証していません。';
+
+function shortened(reason: string): string {
+  const characters = Array.from(reason);
+  if (characters.length <= REASON_LIMIT) return reason;
+  return `${characters.slice(0, REASON_LIMIT).join('')}\n（長いので、以降は省きました）`;
+}
+
+export function commentFor(outcome: Outcome): string {
+  switch (outcome.kind) {
+    case 'pullRequest': {
+      const headline = pullRequestHeadlines[outcome.change];
+      return `${headline}\n${outcome.url}\n\n${outcome.report}\n\n${verificationLine(outcome.verification)}`;
+    }
+    case 'noChange': {
+      const headline = outcome.hasClosedPullRequest
+        ? '今回は新しいコミットがなく、前の PR は閉じたかマージ済みなので、PR は作っていません。'
+        : 'コミットされた変更がなかったので、PR は作っていません。';
+      return `${headline}\n\n${outcome.report}`;
+    }
+    case 'question':
+      return `確認したいことがあります。コメントで答えて、担当者を AI アカウントに戻してください。\n\n${outcome.question}`;
+    case 'failure': {
+      const pushed = outcome.stage === 'PR の作成か更新'
+        ? '\n課題用ブランチへの push は済んでいます。PR の状態を確かめてください。'
+        : '';
+      return `${outcome.stage}で失敗したので、作業を完了できませんでした。${pushed}\n\n${shortened(outcome.reason)}`;
+    }
+  }
+}
+
+export function pullRequestDescription(
+  submitted: SubmitRequest['arguments'], verification: Verification, issueKey: string,
+): string {
+  return [submitted.description, verificationLine(verification), `関連する課題: ${issueKey}`].join('\n\n');
+}
