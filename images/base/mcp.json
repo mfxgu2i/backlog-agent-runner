@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "backlog-agent-runner": {
+      "command": "node",
+      "args": ["/opt/agent/src/container/mcp-server.ts", "/work/requests", "/work/responses"],
+      "alwaysLoad": true
+    }
+  }
+}

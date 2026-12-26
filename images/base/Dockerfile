@@ -1,0 +1,23 @@
+FROM node:26-trixie-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates git \
+  && rm -rf /var/lib/apt/lists/*
+RUN git config --system --add safe.directory '*'
+RUN npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 \
+  && rm -rf /root/.npm
+RUN printf '#!/bin/sh\nexec node /opt/agent/src/container/run-agent.ts\n' > /usr/local/bin/run-agent \
+  && chmod 755 /usr/local/bin/run-agent
+
+WORKDIR /opt/agent
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev \
+  && rm -rf /root/.npm
+COPY images/base/mcp.json ./
+COPY images/base/common-rules.md images/base/
+COPY src/shared src/shared/
+COPY src/container src/container/
+RUN chmod -R u=rwX,go=rX /opt/agent
+
+RUN mkdir -p /home/agent && chmod 1777 /home/agent
+ENV HOME=/home/agent DISABLE_AUTOUPDATER=1

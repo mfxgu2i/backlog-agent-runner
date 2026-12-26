@@ -1,0 +1,55 @@
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+type Result = { subtype: string; is_error: boolean };
+
+export function exitCodeFor(lastResult: Result | undefined): 0 | 1 | 10 {
+  if (lastResult?.subtype === 'error_max_budget_usd') return 10;
+  return lastResult && !lastResult.is_error ? 0 : 1;
+}
+
+function parseResult(line: string): Result | undefined {
+  try {
+    const message = JSON.parse(line);
+    return message?.type === 'result' ? message : undefined;
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+}
+
+function main() {
+  const repo = join(process.env.AGENT_WORK_DIR ?? '/work', 'repo');
+  const commonRules = readFileSync(new URL('../../images/base/common-rules.md', import.meta.url), 'utf8');
+  const claude = spawn(
+    'claude',
+    [
+      '-p', '/work/materials にある課題の依頼に取り組んでください。',
+      '--append-system-prompt', commonRules,
+      '--mcp-config', '/opt/agent/mcp.json',
+      '--settings', '{"enableAllProjectMcpServers":true,"attribution":{"commit":"","pr":""}}',
+      '--max-budget-usd', process.env.LLM_BUDGET_USD!,
+      '--output-format', 'stream-json', '--verbose',
+      '--no-session-persistence', '--dangerously-skip-permissions',
+    ],
+    {
+      cwd: repo,
+      env: { ...process.env, ANTHROPIC_API_KEY: process.env.LLM_API_KEY },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    },
+  );
+
+  let lastResult: Result | undefined;
+  createInterface({ input: claude.stdout }).on('line', (line) => {
+    process.stdout.write(`${line}\n`);
+    lastResult = parseResult(line) ?? lastResult;
+  });
+  claude.on('error', (error) => console.error(`claude を起動できません: ${error.message}`));
+  claude.on('close', () => {
+    process.exitCode = exitCodeFor(lastResult);
+  });
+}
+
+if (import.meta.main) main();
