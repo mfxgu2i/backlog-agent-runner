@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
 import { beforeEach, test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { PromptClosedError, terminalPrompter, type Prompter } from '../../src/init/prompter.ts';
+import { until } from '../support/until.ts';
 
 let input: PassThrough;
 let prompter: Prompter;
@@ -16,14 +16,6 @@ beforeEach(() => {
   output.setEncoding('utf8').on('data', (text: string) => { shownText += text; });
   prompter = terminalPrompter(input, output);
 });
-
-async function until(condition: () => boolean): Promise<void> {
-  for (let waited = 0; waited < 2000; waited += 10) {
-    if (condition()) return;
-    await sleep(10);
-  }
-  assert.fail(`待っても条件を満たしません: ${shown()}`);
-}
 
 test('API キーは、入力しても出力に現れない', async () => {
   const answer = prompter.secret('API キー');

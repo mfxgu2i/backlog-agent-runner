@@ -6,7 +6,6 @@ import { access, chmod, lstat, mkdir, mkdtemp, readdir, readFile, symlink, write
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { text } from 'node:stream/consumers';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { removeContainersBeforeExit } from '../../src/daemon/container.ts';
@@ -18,6 +17,7 @@ import { start } from '../../src/daemon/main.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, issue, requester } from '../support/fixtures.ts';
 import { createRemote } from '../support/git.ts';
+import { until } from '../support/until.ts';
 
 const LLM_KEY = 'sk-test-0123456789';
 const env = {
@@ -83,14 +83,6 @@ function killIfRunning(pid: number): void {
 async function killFakeContainer(): Promise<void> {
   if (!(await exists(join(binDir, 'pid')))) return;
   killIfRunning(Number(await readFile(join(binDir, 'pid'), 'utf8')));
-}
-
-async function until(condition: () => Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  while (!(await condition())) {
-    assert.ok(Date.now() < deadline, '待っても条件を満たしません');
-    await sleep(20);
-  }
 }
 
 beforeEach(async () => {
