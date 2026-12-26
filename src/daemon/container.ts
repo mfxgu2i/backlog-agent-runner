@@ -1,14 +1,11 @@
-import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { addAbortListener, once } from 'node:events';
-import { promisify, stripVTControlCharacters } from 'node:util';
+import { stripVTControlCharacters } from 'node:util';
+import { docker, dockerEnvironment, killRunningCommands } from './docker.ts';
 import { messageOf } from './error-message.ts';
 import type { RequestLog } from './request-log.ts';
 
-const COMMAND_TIMEOUT_MS = 60_000;
 const BEING_REMOVED = /^(.*removal of container \S+ is already in progress\n?)+$/;
-
-const execFileAsync = promisify(execFile);
-const runningCommands = new Set<ChildProcess>();
 
 export class ContainerNotRemovedError extends Error {}
 
@@ -21,28 +18,6 @@ export type ContainerResult = { exitCode: number | undefined; timedOut: boolean;
 
 export const stripControlCharacters = (text: string) =>
   stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
-
-function dockerEnvironment(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => key === 'PATH' || key === 'HOME' || key.startsWith('DOCKER_')),
-  );
-}
-
-async function docker(args: string[], env: Record<string, string> = {}): Promise<string> {
-  const running = execFileAsync('docker', args, {
-    env: { ...dockerEnvironment(), ...env }, timeout: COMMAND_TIMEOUT_MS, killSignal: 'SIGKILL',
-  });
-  runningCommands.add(running.child);
-  try {
-    return (await running).stdout.trim();
-  } catch (error) {
-    const { killed, stderr, message } = error as Error & { killed?: boolean; stderr?: string };
-    const reason = killed ? `${COMMAND_TIMEOUT_MS / 1000}秒待っても終わりません` : stderr?.trim() || message;
-    throw new Error(`docker ${args[0]} に失敗しました: ${reason}`, { cause: error });
-  } finally {
-    runningCommands.delete(running.child);
-  }
-}
 
 function createArguments({ name, label, image, command, mounts, env, network }: ContainerOptions): string[] {
   return [
@@ -117,7 +92,7 @@ export function removeContainersBeforeExit(label: string, timeoutMs = 30_000): v
     env: dockerEnvironment(), encoding: 'utf8', stdio: 'pipe', timeout: timeoutMs, killSignal: 'SIGKILL',
     detached: true,
   } as const;
-  for (const command of runningCommands) command.kill('SIGKILL');
+  killRunningCommands();
   const ids = linesOf(execFileSync('docker', listArguments(label), options));
   if (ids.length === 0) return;
   try {

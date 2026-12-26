@@ -6,6 +6,7 @@ import type { ProjectConfig } from './config.ts';
 import { checkDocker, removeContainersBeforeExit, removeLeftoverContainers } from './container.ts';
 import { messageOf } from './error-message.ts';
 import { Git } from './git.ts';
+import { prepareImages } from './images.ts';
 import { findNext, runLoop } from './loop.ts';
 import { NO_REQUESTER_COMMENT } from './messages.ts';
 import { processIssue } from './process-issue.ts';
@@ -57,7 +58,8 @@ export async function start({ directory, env, backlogBaseUrl }: {
   for (const each of [work, join(config.dataDir, 'logs')]) await mkdir(each, { recursive: true });
   for (const name of await readdir(work)) await removeTree(join(work, name));
 
-  const steps = createSteps({ client, git, config, ai, llmApiKey, label });
+  const images = await prepareImages({ directory, config });
+  const steps = createSteps({ client, git, config, images, ai, llmApiKey, label });
   exitOnSignal(git, label);
   log(`依頼を待ちます（${config.projects.map((project) => project.key).join(', ')}）`);
 

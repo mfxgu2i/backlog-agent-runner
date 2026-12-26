@@ -9,7 +9,7 @@ import { AI, issue } from '../support/fixtures.ts';
 const request: IssueRequest = {
   issue: issue({ issueKey: 'PROJ-1' }),
   comments: [],
-  project: { key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', image: 'image', verify: 'npm test' },
+  project: { key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'npm test' },
   requester: { id: 20, name: '依頼者' },
 };
 const limits = { workMinutes: 60, verifyMinutes: 15, usd: 5 };

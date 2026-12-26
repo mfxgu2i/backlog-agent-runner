@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { removeContainersBeforeExit } from '../../src/daemon/container.ts';
+import { baseImage } from '../../src/daemon/images.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { start } from '../../src/daemon/main.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
@@ -41,6 +42,7 @@ if (args[0] === 'ps') {
   if (fs.existsSync(__dirname + '/slow-ps')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
   process.stdout.write('leftover-id\\n');
 }
+if (args[0] === 'image') process.stdout.write('image-id\\n');
 if (args[0] === 'start') {
   fs.writeFileSync(__dirname + '/pid', String(process.pid));
   setInterval(() => {}, 1000);
@@ -109,7 +111,6 @@ projects:
     repository: website
     baseBranch: main
     targetBranch: main
-    image: proj-agent:latest
     verify: none
 `);
   await command('docker', fakeDocker());
@@ -207,6 +208,8 @@ test('担当者を外せなければ、片付けを済ませたうえで、繰�
     { args: ['version'], work: ['old'] },
     { args: ['ps', '--all', '--quiet', '--filter', `label=backlog-agent-runner=${AI.id}`], work: ['old'] },
     { args: ['rm', '--force', 'leftover-id'], work: ['old'] },
+    { args: ['image', 'ls', '--quiet', '--no-trunc', baseImage], work: [] },
+    { args: ['tag', baseImage, 'backlog-agent-runner-base:latest'], work: [] },
   ]);
   assert.deepEqual(await readdir(join(dataDir, 'work')), []);
   assert.deepEqual(await readdir(join(dataDir, 'logs')), ['old.log']);
@@ -290,6 +293,7 @@ test('Git が動いているあいだに合図を受けたら、コンテナを�
   const seenFile = join(binDir, 'seen');
   await command('ssh', `#!/bin/sh\necho $$ > '${pidFile}.tmp'\nmv '${pidFile}.tmp' '${pidFile}'\nexec sleep 60\n`);
   await command('docker', `#!/bin/sh
+[ "$1" != image ] || echo image-id
 [ "$1" = ps ] && [ -f '${pidFile}' ] || exit 0
 tries=0
 while kill -0 "$(cat '${pidFile}')" 2>/dev/null; do

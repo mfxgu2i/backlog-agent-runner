@@ -97,7 +97,7 @@ beforeEach(async () => {
   const target = issue({ issueKey: 'PROJ-1', attachments: [{ id: 7, name: '../a.txt' }] });
   backlog.issues = [target];
   const project = {
-    key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', image: 'proj-image', verify: 'none',
+    key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none',
   };
   config = {
     backlog: { host: 'example.backlog.jp' }, dataDir, pollSeconds: 60,
@@ -106,6 +106,7 @@ beforeEach(async () => {
   steps = createSteps({
     client: new BacklogClient({ baseUrl: backlog.url, apiKey: FakeBacklog.API_KEY }),
     git: new Git(), config, ai: AI, llmApiKey: KEY, label: 'test-label',
+    images: new Map([['PROJ', 'proj-image'], ['OTHER', 'other-image']]),
   });
   request = { issue: target, comments: [comment({ content: '頼みます' })], project, requester: { id: 20, name: '依頼者' } };
 });

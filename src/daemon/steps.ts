@@ -38,13 +38,14 @@ async function runUntilAccepted(inbox: RequestInbox, options: ContainerOptions):
   return running;
 }
 
-export function createSteps({ client, git, config, ai, llmApiKey, label }: {
-  client: BacklogClient; git: Git; config: Config; ai: User & { mailAddress: string }; llmApiKey: string; label: string;
+export function createSteps({ client, git, config, images, ai, llmApiKey, label }: {
+  client: BacklogClient; git: Git; config: Config; images: Map<string, string>;
+  ai: User & { mailAddress: string }; llmApiKey: string; label: string;
 }): Steps {
   const clean = (text: string) => hideSecret(stripControlCharacters(text), llmApiKey);
 
   const containerFor = (purpose: string, { project }: IssueRequest, { log }: Workspace) =>
-    ({ name: `backlog-agent-${purpose}-${randomUUID()}`, label, image: project.image, log });
+    ({ name: `backlog-agent-${purpose}-${randomUUID()}`, label, image: images.get(project.key)!, log });
 
   return {
     createWorkspace({ issue }) {

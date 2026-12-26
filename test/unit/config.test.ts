@@ -22,6 +22,15 @@ test('知らない項目があれば失敗する', () => {
   assert.throws(() => parseConfig(example.replace('verify:', 'verfiy:')), /verfiy/);
 });
 
+test('dockerfile は省ける', () => {
+  assert.equal(parseConfig(example).projects[0]?.dockerfile, 'proj/Dockerfile');
+  assert.equal(parseConfig(without(/^ +dockerfile:.*$/m)).projects[0]?.dockerfile, undefined);
+});
+
+test('なくした項目の image を書くと失敗する', () => {
+  assert.throws(() => parseConfig(example.replace('dockerfile:', 'image:')), /image/);
+});
+
 test('dataDir が相対パスなら失敗する', () => {
   assert.throws(() => parseConfig(example.replace(/^dataDir:.*$/m, 'dataDir: data')), /dataDir/);
 });

@@ -10,6 +10,7 @@ import { before, describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Issue } from '../../src/daemon/backlog.ts';
+import { buildBaseImage } from '../../src/daemon/images.ts';
 import { NO_REQUESTER_COMMENT } from '../../src/daemon/messages.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
@@ -19,17 +20,10 @@ import { git } from '../support/git.ts';
 const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const daemonScript = fileURLToPath(new URL('../support/daemon.ts', import.meta.url));
-const image = 'backlog-agent-runner-test-flow';
+const dockerfile = join(root, 'test/docker/fake-agent/Dockerfile');
 const LLM_KEY = 'sk-test-flow-0123456789';
 const WAIT_MS = 120_000;
 const requester = { id: 20, name: '依頼者' };
-
-async function buildImages(): Promise<void> {
-  const build = (args: string[]) =>
-    execFileAsync('docker', ['build', ...args], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
-  await build(['-f', 'images/base/Dockerfile', '-t', 'backlog-agent-runner-base', '.']);
-  await build(['-t', image, 'test/docker/fake-agent']);
-}
 
 const namesIn = (directory: string) => readdir(directory).catch((error: NodeJS.ErrnoException) => {
   if (error.code !== 'ENOENT') throw error;
@@ -58,7 +52,7 @@ async function setUp(t: TestContext, { verify = 'none', workMinutes = 60 } = {})
     dataDir,
     pollSeconds: 0.2,
     limits: { workMinutes, verifyMinutes: 5, usd: 5 },
-    projects: { PROJ: { repository: 'website', baseBranch: 'main', targetBranch: 'staging', image, verify } },
+    projects: { PROJ: { repository: 'website', baseBranch: 'main', targetBranch: 'staging', dockerfile, verify } },
   }));
 
   const listContainers = async () =>
@@ -174,7 +168,7 @@ async function assertNoPullRequest(scenario: Scenario): Promise<void> {
 }
 
 describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_000 }, () => {
-  before(buildImages);
+  before(buildBaseImage);
 
   test('作業して submit すると、ブランチが push され、PR ができて担当者が依頼者に戻る', async (t) => {
     const scenario = await setUp(t, {

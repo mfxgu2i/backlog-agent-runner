@@ -5,7 +5,7 @@ import type { PullRequestComment } from '../../src/daemon/pull-request-comments.
 export const AI: User & { mailAddress: string } = { id: 10, name: 'AI', mailAddress: 'ai@example.com' };
 
 export const project: ProjectConfig = {
-  key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', image: 'proj-image', verify: 'none',
+  key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none',
 };
 
 let lastId = 0;

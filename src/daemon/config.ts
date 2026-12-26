@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 export type ProjectConfig = {
   key: string; repository: string; baseBranch: string;
-  targetBranch: string; image: string; verify: string;
+  targetBranch: string; dockerfile?: string | undefined; verify: string;
 };
 export type Config = {
   backlog: { host: string };
@@ -25,7 +25,7 @@ const schema = z.strictObject({
   limits: z.strictObject({ workMinutes: positive, verifyMinutes: positive, usd: positive }),
   projects: z
     .record(text, z.strictObject({
-      repository: text, baseBranch: text, targetBranch: text, image: text, verify: text,
+      repository: text, baseBranch: text, targetBranch: text, dockerfile: text.optional(), verify: text,
     }))
     .refine((projects) => Object.keys(projects).length > 0, '1件以上指定してください'),
 });

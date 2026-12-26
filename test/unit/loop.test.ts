@@ -8,7 +8,7 @@ import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, comment, issue } from '../support/fixtures.ts';
 
 const project: ProjectConfig = {
-  key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', image: 'image', verify: 'npm test',
+  key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'npm test',
 };
 const requester = { id: 20, name: '依頼者' };
 

@@ -1,0 +1,84 @@
+import { realpath } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { packageRoot, packageVersion } from '../package-root.ts';
+import { docker, dockerBuild } from './docker.ts';
+import { messageOf } from './error-message.ts';
+import { ENV_FILE, type Settings } from './settings.ts';
+
+const BASE_REPOSITORY = 'backlog-agent-runner-base';
+const PROJECT_REPOSITORY = 'backlog-agent-runner-project';
+
+export const baseImage = `${BASE_REPOSITORY}:${packageVersion}`;
+
+async function build({ tag, dockerfile, context }: { tag: string; dockerfile: string; context: string }) {
+  await dockerBuild(['--tag', tag, '--file', dockerfile, context]).catch((error: unknown) => {
+    throw new Error(`イメージ ${tag} のビルドに失敗しました: ${messageOf(error)}`, { cause: error });
+  });
+}
+
+async function imageId(name: string): Promise<string | undefined> {
+  const [id] = (await docker(['image', 'ls', '--quiet', '--no-trunc', name])).split('\n');
+  return id || undefined;
+}
+
+async function builtImageId(name: string): Promise<string> {
+  const id = await imageId(name);
+  if (!id) throw new Error(`ビルドしたイメージ ${name} が見つかりません`);
+  return id;
+}
+
+export function buildBaseImage(): Promise<void> {
+  return build({ tag: baseImage, dockerfile: join(packageRoot, 'images', 'base', 'Dockerfile'), context: packageRoot });
+}
+
+export async function prepareBaseImage(): Promise<string> {
+  const existing = await imageId(baseImage);
+  if (existing) return existing;
+  await buildBaseImage();
+  return builtImageId(baseImage);
+}
+
+function contains(directory: string, path: string): boolean {
+  const steps = relative(directory, path);
+  return !isAbsolute(steps) && steps.split(sep)[0] !== '..';
+}
+
+async function assertEnvFileStaysOut(contexts: Map<string, string>, directory: string): Promise<void> {
+  const envFile = await realpath(join(directory, ENV_FILE)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  if (!envFile) return;
+  for (const [key, context] of contexts) {
+    if (!contains(await realpath(context), envFile)) continue;
+    throw new Error(
+      `${key} の Dockerfile は、.env（${envFile}）が入らないディレクトリに置いてください。いまの場所では、API キーがイメージに入るおそれがあります`,
+    );
+  }
+}
+
+export async function prepareImages(
+  { directory, config }: Pick<Settings, 'directory' | 'config'>,
+): Promise<Map<string, string>> {
+  const dockerfiles = new Map<string, string>();
+  for (const { key, dockerfile } of config.projects) {
+    if (dockerfile) dockerfiles.set(key, resolve(directory, dockerfile));
+  }
+  await assertEnvFileStaysOut(new Map([...dockerfiles].map(([key, path]) => [key, dirname(path)])), directory);
+
+  const base = await prepareBaseImage();
+  await docker(['tag', baseImage, `${BASE_REPOSITORY}:latest`]);
+
+  const images = new Map<string, string>();
+  for (const { key } of config.projects) {
+    const dockerfile = dockerfiles.get(key);
+    if (!dockerfile) {
+      images.set(key, base);
+      continue;
+    }
+    const tag = `${PROJECT_REPOSITORY}:${key}`;
+    await build({ tag, dockerfile, context: dirname(dockerfile) });
+    images.set(key, await builtImageId(tag));
+  }
+  return images;
+}
