@@ -11,7 +11,7 @@ import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { createSteps } from '../../src/daemon/steps.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, comment, issue, pullRequest, pullRequestComment, requester } from '../support/fixtures.ts';
-import { git } from '../support/git.ts';
+import { createRemote, git } from '../support/git.ts';
 
 const KEY = 'sk-test-0123456789';
 const submitted = { title: `件名 ${KEY}`, description: `説明 ${KEY}`, report: '報告' };
@@ -79,15 +79,10 @@ const originalPath = process.env.PATH;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'steps-'));
-  remote = join(root, 'remote.git');
+  remote = await createRemote(root, 'staging');
   dataDir = join(root, 'data');
   binDir = join(root, 'bin');
   for (const each of [binDir, join(dataDir, 'work'), join(dataDir, 'logs')]) await mkdir(each, { recursive: true });
-  const seed = join(root, 'seed');
-  await git(root, 'init', '--quiet', '--bare', '--initial-branch=main', remote);
-  await git(root, 'init', '--quiet', '--initial-branch=main', seed);
-  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'seed');
-  await git(seed, 'push', '--quiet', remote, 'main', 'main:staging');
   await useDocker(working);
   process.env.PATH = `${binDir}${delimiter}${originalPath}`;
 

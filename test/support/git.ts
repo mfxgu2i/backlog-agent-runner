@@ -22,3 +22,14 @@ export async function commitFile(directory: string, file: string, content: strin
   await git(directory, 'commit', '-q', '-m', file);
   return git(directory, 'rev-parse', 'HEAD');
 }
+
+export async function createRemote(root: string, ...branches: string[]): Promise<string> {
+  const seed = join(root, 'seed');
+  const remote = join(root, 'remote.git');
+  await git(root, 'init', '--quiet', '--initial-branch=main', seed);
+  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'first');
+  for (const branch of branches) await git(seed, 'branch', branch);
+  await git(root, 'clone', '--quiet', '--bare', seed, remote);
+  await git(remote, 'config', 'receive.autoGC', 'false');
+  return remote;
+}

@@ -17,7 +17,7 @@ import { readCurrentIssue, writeCurrentIssue } from '../../src/daemon/state-file
 import { start } from '../../src/daemon/main.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, issue, requester } from '../support/fixtures.ts';
-import { git } from '../support/git.ts';
+import { createRemote } from '../support/git.ts';
 
 const LLM_KEY = 'sk-test-0123456789';
 const env = {
@@ -119,11 +119,7 @@ projects:
   process.env.PATH = `${binDir}${delimiter}${originalPath}`;
   backlog = await FakeBacklog.start();
   backlog.users = [AI, requester];
-  const seed = join(root, 'seed');
-  await git(root, 'init', '--quiet', '--initial-branch=main', seed);
-  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'first');
-  backlog.sshUrl = join(root, 'remote.git');
-  await git(root, 'clone', '--quiet', '--bare', seed, backlog.sshUrl);
+  backlog.sshUrl = await createRemote(root);
   listeners = Object.fromEntries(signals.map((signal) => [signal, process.listeners(signal)]));
 });
 

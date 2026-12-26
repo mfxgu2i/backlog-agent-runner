@@ -13,7 +13,7 @@ import { packageRoot } from '../../src/package-root.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { failBuilds, installFakeDocker } from '../support/fake-docker.ts';
 import { AI } from '../support/fixtures.ts';
-import { git } from '../support/git.ts';
+import { createRemote, git } from '../support/git.ts';
 
 const LLM_KEY = 'sk-test-init-0123456789';
 const USUAL_SSH = 'ふだんの SSH の設定を使う';
@@ -72,12 +72,7 @@ beforeEach(async () => {
   process.env.PATH = `${binDir}${delimiter}${originalEnv.PATH}`;
 
   backlog = await FakeBacklog.start();
-  const seed = join(root, 'seed');
-  await git(root, 'init', '--quiet', '--initial-branch=main', seed);
-  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'first');
-  await git(seed, 'branch', 'staging');
-  backlog.sshUrl = join(root, 'remote.git');
-  await git(root, 'clone', '--quiet', '--bare', seed, backlog.sshUrl);
+  backlog.sshUrl = await createRemote(root, 'staging');
 });
 
 afterEach(async () => {

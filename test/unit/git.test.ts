@@ -71,6 +71,7 @@ before(async () => {
   const remote = join(template, 'remote.git');
   const seed = join(template, 'seed');
   await run(template, 'init', '-q', '--bare', '-b', 'main', remote);
+  await run(remote, 'config', 'receive.autoGC', 'false');
   await run(template, 'init', '-q', '-b', 'main', seed);
   baseCommit = await commitFile(seed, 'base.txt');
   await run(seed, 'push', '-q', remote, 'main');

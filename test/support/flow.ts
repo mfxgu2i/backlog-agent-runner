@@ -13,7 +13,7 @@ import type { Issue } from '../../src/daemon/backlog.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { FakeBacklog } from './fake-backlog.ts';
 import { AI, issue, requester } from './fixtures.ts';
-import { git } from './git.ts';
+import { createRemote, git } from './git.ts';
 
 const execFileAsync = promisify(execFile);
 const sourceDaemonScript = fileURLToPath(new URL('./daemon.ts', import.meta.url));
@@ -31,13 +31,8 @@ export async function setUp(
   t: TestContext, { verify = 'none', workMinutes = 60, daemonScript = sourceDaemonScript } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'flow-'));
-  const seed = join(directory, 'seed');
-  const remote = join(directory, 'remote.git');
+  const remote = await createRemote(directory, 'staging');
   const dataDir = join(directory, 'data');
-  await git(directory, 'init', '--quiet', '--initial-branch=main', seed);
-  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'first');
-  await git(seed, 'branch', 'staging');
-  await git(directory, 'clone', '--quiet', '--bare', seed, remote);
 
   const backlog = await FakeBacklog.start();
   const ai = { ...AI, id: randomInt(2 ** 40, 2 ** 47) };
