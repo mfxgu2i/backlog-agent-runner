@@ -6,10 +6,28 @@
   "engines": {
     "node": ">=26"
   },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "bin": {
+    "backlog-agent-runner": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "images",
+    "src/container",
+    "src/shared",
+    "npm-shrinkwrap.json",
+    ".dockerignore"
+  ],
   "scripts": {
     "typecheck": "tsc",
     "test": "node --test \"test/unit/**/*.test.ts\"",
-    "test:docker": "node --test \"test/docker/**/*.test.ts\""
+    "test:docker": "node --test \"test/docker/**/*.test.ts\"",
+    "test:service": "node --test \"test/service/**/*.test.ts\"",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32",

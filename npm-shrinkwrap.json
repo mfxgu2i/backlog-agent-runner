@@ -7,10 +7,17 @@
     "": {
       "name": "backlog-agent-runner",
       "version": "0.1.0",
+      "os": [
+        "darwin",
+        "linux"
+      ],
       "dependencies": {
         "@modelcontextprotocol/sdk": "1.32",
         "yaml": "2.9",
         "zod": "4.6"
+      },
+      "bin": {
+        "backlog-agent-runner": "dist/cli.js"
       },
       "devDependencies": {
         "@types/node": "^26.6.12",
