@@ -2,7 +2,7 @@ import { isClosed, type BacklogClient, type Issue, type User } from './backlog.t
 import type { ProjectConfig } from './config.ts';
 import { messageOf } from './error-message.ts';
 import type { IssueRequest } from './process-issue.ts';
-import { decideRequester } from './requester.ts';
+import { findRequester } from './requester.ts';
 
 export type Next = { kind: 'work'; request: IssueRequest } | { kind: 'noRequester'; issue: Issue };
 
@@ -15,9 +15,7 @@ export async function findNext(client: BacklogClient, { projects, ai }: {
   if (issue.assignee?.id !== ai.id || isClosed(issue)) return undefined;
   const project = projects.find((each) => each.id === issue.projectId)?.config;
   if (!project) throw new Error(`${issue.issueKey} は、設定にないプロジェクトの課題です`);
-  const comments = await client.getIssueComments(issue.issueKey);
-  const members = await client.getProjectUsers(project.key);
-  const requester = decideRequester({ issue, comments, ai, members });
+  const { comments, requester } = await findRequester(client, issue, ai);
   return requester
     ? { kind: 'work', request: { issue, comments, project, requester } }
     : { kind: 'noRequester', issue };

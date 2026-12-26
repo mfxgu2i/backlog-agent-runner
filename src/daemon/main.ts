@@ -6,14 +6,15 @@ import type { ProjectConfig } from './config.ts';
 import { checkDocker, removeContainersBeforeExit, removeLeftoverContainers } from './container.ts';
 import { messageOf } from './error-message.ts';
 import { Git } from './git.ts';
-import { prepareImages } from './images.ts';
+import { assertImageExists, prepareImages } from './images.ts';
+import { reportInterrupted } from './interrupted.ts';
 import { acquireLock } from './lock.ts';
 import { findNext, runLoop } from './loop.ts';
 import { NO_REQUESTER_COMMENT } from './messages.ts';
 import { processIssue } from './process-issue.ts';
 import { removeTree } from './remove-tree.ts';
 import { assertNotRoot, loadSettings } from './settings.ts';
-import { clearReady, writeReady } from './state-files.ts';
+import { clearCurrentIssue, clearReady, writeCurrentIssue, writeReady } from './state-files.ts';
 import { createSteps } from './steps.ts';
 
 export const log = (message: string) => console.error(`${new Date().toISOString()} ${message}`);
@@ -73,6 +74,8 @@ export async function start({ directory, env, backlogBaseUrl }: {
   for (const each of [work, join(config.dataDir, 'logs')]) await mkdir(each, { recursive: true });
   for (const name of await readdir(work)) await removeTree(join(work, name));
 
+  await reportInterrupted({ client, ai, directory, log });
+
   for (const project of config.projects) await assertBranchesExist(client, git, project);
   const images = await prepareImages({ directory, config });
   const steps = createSteps({ client, git, config, images, ai, llmApiKey, label });
@@ -83,7 +86,15 @@ export async function start({ directory, env, backlogBaseUrl }: {
     findNext: () => findNext(client, { projects, ai }),
     async work(request) {
       log(`${request.issue.issueKey} の作業を始めます`);
-      await processIssue(request, steps, config.limits);
+      await assertImageExists(images.get(request.project.key)!);
+      await writeCurrentIssue(directory, request.issue.issueKey);
+      await processIssue(request, {
+        ...steps,
+        async report(...reported) {
+          await steps.report(...reported);
+          await clearCurrentIssue(directory);
+        },
+      }, config.limits);
       log(`${request.issue.issueKey} の作業を終えました`);
     },
     async releaseWithoutRequester(issue) {

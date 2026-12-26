@@ -28,6 +28,10 @@ async function builtImageId(name: string): Promise<string> {
   return id;
 }
 
+export async function assertImageExists(id: string): Promise<void> {
+  await docker(['image', 'inspect', '--format', '{{.Id}}', id]);
+}
+
 export function buildBaseImage(): Promise<void> {
   return build({ tag: baseImage, dockerfile: join(packageRoot, 'images', 'base', 'Dockerfile'), context: packageRoot });
 }

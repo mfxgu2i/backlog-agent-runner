@@ -11,10 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { removeContainersBeforeExit } from '../../src/daemon/container.ts';
 import { baseImage } from '../../src/daemon/images.ts';
+import { INTERRUPTED_COMMENT } from '../../src/daemon/messages.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
+import { readCurrentIssue, writeCurrentIssue } from '../../src/daemon/state-files.ts';
 import { start } from '../../src/daemon/main.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
-import { AI, issue } from '../support/fixtures.ts';
+import { AI, issue, requester } from '../support/fixtures.ts';
 import { git } from '../support/git.ts';
 
 const LLM_KEY = 'sk-test-0123456789';
@@ -22,7 +24,6 @@ const env = {
   BACKLOG_AGENT_RUNNER_BACKLOG_API_KEY: FakeBacklog.API_KEY, BACKLOG_AGENT_RUNNER_LLM_API_KEY: LLM_KEY,
 };
 const mainPath = fileURLToPath(new URL('../../src/daemon/main.ts', import.meta.url));
-const requester = { id: 20, name: '依頼者' };
 const originalPath = process.env.PATH;
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
@@ -253,7 +254,7 @@ const removalCalls = [
 const callsAfter = async (count: number) => (await dockerCalls()).slice(count).map((call) => call.args);
 
 for (const signal of signals) {
-  test(`作業中に ${signal} を受けたら、コンテナを消し、課題を変えずに終わる`, async () => {
+  test(`作業中に ${signal} を受けたら、コンテナを消し、課題を変えずに、作業中の課題を覚えたまま終わる`, async () => {
     const { daemon, closed, output, stop } = await startWorkingDaemon();
     try {
       const before = (await dockerCalls()).length;
@@ -264,6 +265,7 @@ for (const signal of signals) {
       assert.match(await output, new RegExp(`\\d{4}-\\d\\d-\\d\\dT.*${signal}`));
       assert.deepEqual(await callsAfter(before), removalCalls);
       assert.deepEqual(backlog.updates, []);
+      assert.equal(await readCurrentIssue(root), backlog.issues[0]!.issueKey);
     } finally {
       await stop();
     }
@@ -355,6 +357,64 @@ test('設定したブランチがなければ、残ったコンテナを片付�
   await writeFile(configPath, text.replace('targetBranch: main', 'targetBranch: none'));
   await assert.rejects(run(), /website に none ブランチがありません/);
   assert.deepEqual(await dockerSubcommands(), ['version', 'ps', 'rm']);
+});
+
+test('ブランチの設定に誤りがあっても、残ったコンテナを片付け、途中で止まった課題を報告してから起動をやめる', async () => {
+  const text = await readFile(configPath, 'utf8');
+  await writeFile(configPath, text.replace('baseBranch: main', 'baseBranch: none'));
+  const target = issue({ createdUser: requester });
+  backlog.issues = [target];
+  await writeCurrentIssue(root, target.issueKey);
+  mock.method(console, 'error', () => {});
+  await assert.rejects(run(), /website に none ブランチがありません/);
+  assert.deepEqual(await dockerSubcommands(), ['version', 'ps', 'rm']);
+  assert.deepEqual(backlog.updates.map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
+  assert.equal(target.assignee?.id, requester.id);
+});
+
+test('途中で止まったあとに、設定からプロジェクトを消し、dataDir を変えていても、報告してから待ち始める', async () => {
+  const target = issue({ projectId: 99, issueKey: 'OLD-1', createdUser: requester });
+  backlog.issues = [target];
+  await writeCurrentIssue(root, 'OLD-1');
+  const { daemon, closed } = spawnDaemon();
+  try {
+    await until(() => exists(join(dataDir, 'ready.json')));
+    assert.deepEqual(backlog.updates.map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
+    assert.equal(target.assignee?.id, requester.id);
+  } finally {
+    daemon.kill('SIGKILL');
+    await closed;
+  }
+});
+
+test('待っているあいだにイメージが消えていたら、課題に触れずに止まる', async () => {
+  await command('docker', `#!/bin/sh
+case "$1 $2" in
+  'image ls') echo image-id ;;
+  'image inspect') echo "No such image: $5" >&2; exit 1 ;;
+esac
+`);
+  backlog.issues = [issue({ createdUser: requester })];
+  backlog.ignoreAssigneeChange = true;
+  mock.method(console, 'error', () => {});
+  await assert.rejects(run(), /No such image: image-id/);
+  assert.deepEqual(backlog.updates, []);
+  assert.equal(await readCurrentIssue(root), undefined);
+});
+
+test('報告したあとの後片付けに失敗して止まっても、途中で止まった課題として残さない', async () => {
+  await command('docker', `#!/bin/sh
+case "$1" in
+  image) echo image-id ;;
+  inspect) echo '{"Status":"exited","ExitCode":1,"Error":""}' ;;
+  rm) echo permission denied >&2; exit 1 ;;
+esac
+`);
+  backlog.issues = [issue({ createdUser: requester })];
+  mock.method(console, 'error', () => {});
+  await assert.rejects(run(), /コンテナ \S+ を消せません/);
+  assert.equal(backlog.updates.length, 1);
+  assert.equal(await readCurrentIssue(root), undefined);
 });
 
 test('待ち始めたら、アカウントの名前と対象を示し、ready.json に書く', async () => {

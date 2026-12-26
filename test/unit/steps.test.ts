@@ -10,7 +10,7 @@ import { processIssue, type IssueRequest, type Steps } from '../../src/daemon/pr
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { createSteps } from '../../src/daemon/steps.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
-import { AI, comment, issue, pullRequest, pullRequestComment } from '../support/fixtures.ts';
+import { AI, comment, issue, pullRequest, pullRequestComment, requester } from '../support/fixtures.ts';
 import { git } from '../support/git.ts';
 
 const KEY = 'sk-test-0123456789';
@@ -108,7 +108,7 @@ beforeEach(async () => {
     git: new Git(), config, ai: AI, llmApiKey: KEY, label: 'test-label',
     images: new Map([['PROJ', 'proj-image'], ['OTHER', 'other-image']]),
   });
-  request = { issue: target, comments: [comment({ content: '頼みます' })], project, requester: { id: 20, name: '依頼者' } };
+  request = { issue: target, comments: [comment({ content: '頼みます' })], project, requester };
 });
 
 afterEach(async () => {

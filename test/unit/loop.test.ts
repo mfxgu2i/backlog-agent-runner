@@ -5,12 +5,11 @@ import type { ProjectConfig } from '../../src/daemon/config.ts';
 import { findNext, runLoop, type Next } from '../../src/daemon/loop.ts';
 import type { IssueRequest } from '../../src/daemon/process-issue.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
-import { AI, comment, issue } from '../support/fixtures.ts';
+import { AI, comment, issue, requester } from '../support/fixtures.ts';
 
 const project: ProjectConfig = {
   key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'npm test',
 };
-const requester = { id: 20, name: '依頼者' };
 
 class Stop extends Error {}
 

@@ -1,4 +1,4 @@
-import type { Comment, Issue, User } from './backlog.ts';
+import type { BacklogClient, Comment, Issue, User } from './backlog.ts';
 
 export function decideRequester({ issue, comments, ai, members }: {
   issue: Issue; comments: Comment[]; ai: User; members: User[];
@@ -7,4 +7,12 @@ export function decideRequester({ issue, comments, ai, members }: {
     comment.changeLog.some((change) => change.field === 'assigner' && change.newValue === ai.name));
   const requester = assignment ? assignment.createdUser : issue.createdUser;
   return members.find((member) => member.id === requester?.id && member.id !== ai.id);
+}
+
+export async function findRequester(
+  client: BacklogClient, issue: Issue, ai: User,
+): Promise<{ comments: Comment[]; requester: User | undefined }> {
+  const comments = await client.getIssueComments(issue.issueKey);
+  const members = await client.getProjectUsers(String(issue.projectId));
+  return { comments, requester: decideRequester({ issue, comments, ai, members }) };
 }

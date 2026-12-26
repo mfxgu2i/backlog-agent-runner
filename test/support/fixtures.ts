@@ -4,6 +4,8 @@ import type { PullRequestComment } from '../../src/daemon/pull-request-comments.
 
 export const AI: User & { mailAddress: string } = { id: 10, name: 'AI', mailAddress: 'ai@example.com' };
 
+export const requester: User = { id: 20, name: '依頼者' };
+
 export const project: ProjectConfig = {
   key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none',
 };

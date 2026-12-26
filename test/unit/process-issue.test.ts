@@ -4,13 +4,13 @@ import { processIssue, type IssueRequest, type Outcome, type Steps, type Workspa
 import { ContainerNotRemovedError } from '../../src/daemon/container.ts';
 import { RequestLog } from '../../src/daemon/request-log.ts';
 import type { SubmitRequest } from '../../src/shared/exchange.ts';
-import { AI, issue } from '../support/fixtures.ts';
+import { AI, issue, requester } from '../support/fixtures.ts';
 
 const request: IssueRequest = {
   issue: issue({ issueKey: 'PROJ-1' }),
   comments: [],
   project: { key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'npm test' },
-  requester: { id: 20, name: '依頼者' },
+  requester,
 };
 const limits = { workMinutes: 60, verifyMinutes: 15, usd: 5 };
 const workspace: Workspace = {

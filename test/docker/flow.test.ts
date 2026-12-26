@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Issue } from '../../src/daemon/backlog.ts';
 import { buildBaseImage } from '../../src/daemon/images.ts';
-import { NO_REQUESTER_COMMENT } from '../../src/daemon/messages.ts';
+import { INTERRUPTED_COMMENT, NO_REQUESTER_COMMENT } from '../../src/daemon/messages.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, comment, issue } from '../support/fixtures.ts';
@@ -108,6 +108,10 @@ async function setUp(t: TestContext, { verify = 'none', workMinutes = 60 } = {})
     backlog, ai, label, remote, dataDir, until, exit, logs, logNames, listContainers, context,
     output: () => output,
     stopDaemon: () => daemon!.kill('SIGTERM'),
+    async crash(): Promise<void> {
+      daemon!.kill('SIGKILL');
+      await closed;
+    },
 
     assignedIssue(scenario: string, overrides: Partial<Issue> = {}): Issue {
       const created = issue({
@@ -378,7 +382,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     await assertNoPullRequest(scenario);
   });
 
-  test('報告が500で失敗すると、常駐プロセスが止まり、同じ課題を2回作業しない', async (t) => {
+  test('報告が500で失敗すると止まり、次に起動すると、同じ課題を作業せずに報告して、次の依頼を処理する', async (t) => {
     const scenario = await setUp(t);
     const target = scenario.assignedIssue('ask');
     scenario.backlog.failNext(500, undefined, { method: 'PATCH', path: /\/issues\/[^/]+$/ });
@@ -392,7 +396,42 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.equal((await scenario.logNames()).length, 1);
     assert.equal(scenario.backlog.requests.filter((request) => request.method === 'PATCH').length, 1);
     assert.equal(target.assignee?.id, scenario.ai.id);
+
+    scenario.startDaemon();
+    await scenario.until('報告する', () => scenario.backlog.updates.length > 0);
+    assert.equal(scenario.backlog.updates[0]!.comment, INTERRUPTED_COMMENT);
+    assert.equal(target.assignee?.id, requester.id);
+
+    const next = scenario.assignedIssue('ask');
+    await scenario.finished(next);
+    assert.match(scenario.backlog.updates[1]!.comment!, /^確認したいことがあります。/);
+    assert.equal(scenario.output().split(`${target.issueKey} の作業を始めます`).length - 1, 1);
+    await scenario.assertNothingLeft();
   });
+
+  for (const [name, stop] of [
+    ['強制終了した', (scenario: Scenario) => scenario.crash()],
+    ['合図で止めた', async (scenario: Scenario) => {
+      scenario.stopDaemon();
+      assert.equal(await scenario.exit(), 0, await scenario.context());
+    }],
+  ] as const) {
+    test(`作業中に${name}あとに起動すると、作業せずに報告し、担当者が依頼者に戻る`, async (t) => {
+      const scenario = await setUp(t);
+      const target = scenario.assignedIssue('endless');
+      scenario.startDaemon();
+      await scenario.until('作業が始まる', async () => (await scenario.logs()).includes('終わらない作業を始めます'));
+      await stop(scenario);
+
+      scenario.startDaemon();
+      await scenario.until('待ち始める', () => scenario.output().split('依頼を待ちます').length > 2);
+
+      assert.deepEqual(scenario.backlog.updates.map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
+      assert.equal(target.assignee?.id, requester.id);
+      assert.equal((await scenario.logNames()).length, 1);
+      await scenario.assertNothingLeft();
+    });
+  }
 
   test('作業中に SIGTERM で止めると、コンテナを消し、課題を変えずに終わる', async (t) => {
     const scenario = await setUp(t);

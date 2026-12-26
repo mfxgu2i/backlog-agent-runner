@@ -7,6 +7,15 @@ const REASON_LIMIT = 5000;
 export const NO_REQUESTER_COMMENT =
   '担当者を戻す相手が分からないので、作業を始めませんでした。プロジェクトのメンバーのアカウントで、担当者を設定し直してください。';
 
+export const INTERRUPTED_COMMENT = [
+  '作業か報告の途中で常駐プロセスが止まったので、この依頼を最後まで進められませんでした。',
+  'PR ができているか、更新されていることがあります。',
+  'もう一度頼むときは、担当者を AI アカウントに戻してください。',
+].join('\n');
+
+export const INTERRUPTED_WITHOUT_REQUESTER_COMMENT =
+  `${INTERRUPTED_COMMENT}\n\n担当者を戻す相手が分からないので、担当者を外しました。`;
+
 const pullRequestHeadlines: Record<PullRequestChange, string> = {
   created: 'PR を作りました。',
   updated: 'PR を更新しました。',
