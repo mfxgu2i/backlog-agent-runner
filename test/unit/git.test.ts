@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import { inspect, promisify } from 'node:util';
 import { Git, RESULT_BRANCH } from '../../src/daemon/git.ts';
+import { commitFile, git as run } from '../support/git.ts';
 
 const git = new Git();
 const LLM_KEY = 'sk-test-git-0123456789';
@@ -17,21 +18,6 @@ const execFileAsync = promisify(execFile);
 let template: string;
 let baseCommit: string;
 let existingBranchCommit: string;
-
-async function run(directory: string, ...args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync('git', ['-c', 'user.name=ai', '-c', 'user.email=ai@example.jp', ...args], {
-    cwd: directory,
-    env: { PATH: process.env.PATH, HOME: directory, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-  });
-  return stdout.trim();
-}
-
-async function commitIn(directory: string, file: string, content: string | Buffer = file): Promise<string> {
-  await writeFile(join(directory, file), content);
-  await run(directory, 'add', file);
-  await run(directory, 'commit', '-q', '-m', file);
-  return run(directory, 'rev-parse', 'HEAD');
-}
 
 async function createFixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'git-test-'));
@@ -69,14 +55,14 @@ async function pushFromAnotherClone({ root, remote }: Fixture, branch: string): 
   const directory = join(root, 'human');
   await run(root, 'clone', '-q', remote, directory);
   await run(directory, 'switch', '-q', '-c', branch);
-  const commit = await commitIn(directory, 'human.txt');
+  const commit = await commitFile(directory, 'human.txt');
   await run(directory, 'push', '-q', 'origin', branch);
   return commit;
 }
 
 async function replaceBranchWithUnrelatedHistory(directory: string, branch: string): Promise<void> {
   await run(directory, 'switch', '-q', '--orphan', 'unrelated');
-  await commitIn(directory, 'unrelated.txt');
+  await commitFile(directory, 'unrelated.txt');
   await run(directory, 'branch', '-f', branch, 'unrelated');
 }
 
@@ -86,10 +72,10 @@ before(async () => {
   const seed = join(template, 'seed');
   await run(template, 'init', '-q', '--bare', '-b', 'main', remote);
   await run(template, 'init', '-q', '-b', 'main', seed);
-  baseCommit = await commitIn(seed, 'base.txt');
+  baseCommit = await commitFile(seed, 'base.txt');
   await run(seed, 'push', '-q', remote, 'main');
   await run(seed, 'switch', '-q', '-c', 'feature/PROJ-2');
-  existingBranchCommit = await commitIn(seed, 'existing.txt');
+  existingBranchCommit = await commitFile(seed, 'existing.txt');
   await run(seed, 'push', '-q', remote, 'feature/PROJ-2');
   await git.cloneForWork({
     url: remote, directory: join(template, 'repo'), branch: 'feature/PROJ-1', baseBranch: 'main', targetBranch: 'main',
@@ -117,14 +103,14 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
     const { root, remote, seed, bareDirectory, remoteCommit, cloneForWork } = await createFixture(t);
     await run(seed, 'switch', '-q', 'main');
     await run(seed, 'merge', '-q', '--no-ff', '--no-edit', 'feature/PROJ-2');
-    const latest = await commitIn(seed, 'later.txt');
+    const latest = await commitFile(seed, 'later.txt');
     await run(seed, 'push', '-q', remote, 'main');
 
     const { startCommit } = await cloneForWork('feature/PROJ-2');
     assert.equal(startCommit, latest);
 
     const agentRepository = join(root, 'work-feature-PROJ-2');
-    const commit = await commitIn(agentRepository, 'a.txt');
+    const commit = await commitFile(agentRepository, 'a.txt');
     const bundle = join(root, 'commits.bundle');
     await run(agentRepository, 'bundle', 'create', bundle, 'refs/heads/feature/PROJ-2');
     const imported = await git.importCommits({
@@ -166,7 +152,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
 
   test('新しいコミットを取り込んで push する', async (t) => {
     const { agentRepository, bareDirectory, remoteCommit, importCommits } = await createFixture(t);
-    const commit = await commitIn(agentRepository, 'a.txt');
+    const commit = await commitFile(agentRepository, 'a.txt');
     assert.deepEqual(await importCommits(), { commit, hasNewCommits: true });
     await git.push({ bareDirectory, branch: 'feature/PROJ-1' });
     assert.equal(await remoteCommit('feature/PROJ-1'), commit);
@@ -174,7 +160,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
 
   test('課題用ブランチだけを取り込み、タグやほかのブランチは移さない', async (t) => {
     const { agentRepository, bareDirectory, importCommits } = await createFixture(t);
-    await commitIn(agentRepository, 'a.txt');
+    await commitFile(agentRepository, 'a.txt');
     await run(agentRepository, 'tag', 'agent-tag');
     await run(agentRepository, 'branch', 'agent-branch');
     await importCommits();
@@ -184,7 +170,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
   test('Backlog Git に agent-result ブランチがあっても、エージェントの結果で置き換える', async (t) => {
     const { remote, seed, agentRepository, importCommits } = await createFixture(t);
     await run(seed, 'push', '-q', remote, `feature/PROJ-2:refs/heads/${RESULT_BRANCH}`);
-    const commit = await commitIn(agentRepository, 'a.txt');
+    const commit = await commitFile(agentRepository, 'a.txt');
     assert.deepEqual(await importCommits(), { commit, hasNewCommits: true });
   });
 
@@ -214,7 +200,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
   ] satisfies [string, (fixture: Fixture) => Promise<unknown>][]) {
     test(`${name}は取り込まない`, async (t) => {
       const fixture = await createFixture(t);
-      await commitIn(fixture.agentRepository, 'a.txt');
+      await commitFile(fixture.agentRepository, 'a.txt');
       await replace(fixture);
       await assert.rejects(fixture.importBundle(), /git .*に失敗しました/);
       assert.equal(await run(fixture.bareDirectory, 'for-each-ref', `refs/heads/${RESULT_BRANCH}`), '');
@@ -223,21 +209,21 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
 
   test('ファイルの中身が欠けた束は、API キーがないことにせずに断る', async (t) => {
     const { agentRepository, createBundle, importBundle } = await createFixture(t);
-    await commitIn(agentRepository, 'a.txt', LLM_KEY);
+    await commitFile(agentRepository, 'a.txt', LLM_KEY);
     await createBundle('--filter=blob:none');
     await assert.rejects(importBundle(), /rev-list --objects .*に失敗しました: .*missing/);
   });
 
   for (const [name, commitKey] of [
     ['途中のコミットで消したファイル', async (repository: string) => {
-      await commitIn(repository, 'removed.txt', `key=${LLM_KEY}\n`);
+      await commitFile(repository, 'removed.txt', `key=${LLM_KEY}\n`);
       await run(repository, 'rm', '-q', 'removed.txt');
       await run(repository, 'commit', '-q', '-m', 'remove');
     }],
     ['バイナリのファイル', (repository: string) =>
-      commitIn(repository, 'image.bin', Buffer.concat([Buffer.from([0, 255, 128, 10]), Buffer.from(LLM_KEY), Buffer.alloc(9)]))],
+      commitFile(repository, 'image.bin', Buffer.concat([Buffer.from([0, 255, 128, 10]), Buffer.from(LLM_KEY), Buffer.alloc(9)]))],
     ['大きなファイル', (repository: string) =>
-      commitIn(repository, 'large.txt', `${'x'.repeat(5_000_000)}${LLM_KEY}${'x'.repeat(1_000_000)}`)],
+      commitFile(repository, 'large.txt', `${'x'.repeat(5_000_000)}${LLM_KEY}${'x'.repeat(1_000_000)}`)],
     ['コミットメッセージ', (repository: string) =>
       run(repository, 'commit', '-q', '--allow-empty', '-m', `使ったキーは ${LLM_KEY}`)],
     ['ファイルの名前', async (repository: string) => {
@@ -249,7 +235,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
     test(`${name}に LLM の API キーがあれば、値を出さずに失敗する`, async (t) => {
       const { agentRepository, importCommits } = await createFixture(t);
       await commitKey(agentRepository);
-      await commitIn(agentRepository, 'a.txt');
+      await commitFile(agentRepository, 'a.txt');
       await assert.rejects(importCommits(), (error: Error) => {
         assert.match(error.message, /^コミットに LLM の API キーが含まれているので、push しませんでした。\n/);
         assert.ok(!inspect(error, { depth: Infinity, showHidden: true }).includes(LLM_KEY));
@@ -263,7 +249,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
       const { remote, seed, agentRepository, bareDirectory, importCommits } = await createFixture(t);
       const branch = { baseBranch: 'main', targetBranch: 'staging', startCommit: 'feature/PROJ-1' }[existing];
       await run(seed, 'switch', '-q', '-C', 'key', baseCommit);
-      const keyCommit = await commitIn(seed, 'key.txt', LLM_KEY);
+      const keyCommit = await commitFile(seed, 'key.txt', LLM_KEY);
       await run(seed, 'push', '-q', remote, `${baseCommit}:refs/heads/staging`);
       await run(seed, 'push', '-q', remote, `key:refs/heads/${branch}`);
       await run(agentRepository, 'fetch', '-q', remote, branch);
@@ -272,7 +258,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
       assert.deepEqual(await importing(), { commit: keyCommit, hasNewCommits: existing === 'startCommit' });
 
       await rm(bareDirectory, { recursive: true });
-      const commit = await commitIn(agentRepository, 'a.txt');
+      const commit = await commitFile(agentRepository, 'a.txt');
       assert.deepEqual(await importing(), { commit, hasNewCommits: true });
     });
   }
@@ -280,7 +266,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
   test('作業中に人が push していたら、上書きせずに失敗する', async (t) => {
     const fixture = await createFixture(t);
     const { agentRepository, bareDirectory, remoteCommit, importCommits } = fixture;
-    await commitIn(agentRepository, 'a.txt');
+    await commitFile(agentRepository, 'a.txt');
     await importCommits();
     const humanCommit = await pushFromAnotherClone(fixture, 'feature/PROJ-1');
     await assert.rejects(git.push({ bareDirectory, branch: 'feature/PROJ-1' }), /git .*push .*に失敗しました/);
@@ -333,7 +319,7 @@ const isRunning = (pid: number) => {
 
 test('取り込みのあとに、裏で動き続ける maintenance を始めない', async (t) => {
   const fixture = await createFixture(t);
-  await commitIn(fixture.agentRepository, 'new.txt');
+  await commitFile(fixture.agentRepository, 'new.txt');
   const trace = join(fixture.root, 'trace');
 
   await withFakeGit(fixture.root, `export GIT_TRACE='${trace}'`, () => fixture.importCommits());
@@ -415,7 +401,7 @@ for (const [name, script, expected] of [
 ] as const) {
   test(`${name}とき、LLM の API キーがないことにせずに失敗する`, async (t) => {
     const { root, agentRepository, importCommits } = await createFixture(t);
-    await commitIn(agentRepository, 'a.txt');
+    await commitFile(agentRepository, 'a.txt');
     const impatient = new Git({ timeoutsMs: { other: 3000 } });
     await assert.rejects(withFakeGit(root, script, () => importCommits('main', impatient)), expected);
   });
@@ -430,7 +416,7 @@ test('課題用ブランチが基点に取り込み済みかを調べられな�
 
 test('LLM の API キーを、Git の引数にも環境変数にも渡さない', async (t) => {
   const { root, agentRepository, importCommits } = await createFixture(t);
-  await commitIn(agentRepository, 'a.txt');
+  await commitFile(agentRepository, 'a.txt');
   const seen = join(root, 'seen');
   await withFakeGit(root, `{ echo "$@"; env; } >> '${seen}'`, () => importCommits());
   const text = await readFile(seen, 'utf8');

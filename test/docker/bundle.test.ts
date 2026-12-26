@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
@@ -10,34 +9,22 @@ import { bundleCommits } from '../../src/daemon/bundle.ts';
 import { Git } from '../../src/daemon/git.ts';
 import { RequestLog } from '../../src/daemon/request-log.ts';
 import { buildTestImage, containerExists, testImage } from '../support/docker.ts';
+import { commitFile, git } from '../support/git.ts';
 
 const branch = 'feature/PROJ-1';
 let root: string;
 
-function git(directory: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', directory, '-c', 'user.name=ai', '-c', 'user.email=ai@example.com', ...args], {
-    encoding: 'utf8', env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-  }).trim();
-}
-
-async function commitIn(repository: string, file: string): Promise<string> {
-  await writeFile(join(repository, file), file);
-  git(repository, 'add', file);
-  git(repository, 'commit', '-q', '-m', file);
-  return git(repository, 'rev-parse', 'HEAD');
-}
-
 async function createFixture() {
   const directory = await mkdtemp(join(root, 'case-'));
   const [remote, repository, other] = ['remote', 'repo', 'other'].map((name) => join(directory, name)) as [string, string, string];
-  git(root, 'init', '-q', '-b', 'main', remote);
-  const startCommit = await commitIn(remote, 'base.txt');
+  await git(root, 'init', '-q', '-b', 'main', remote);
+  const startCommit = await commitFile(remote, 'base.txt');
   for (const each of [repository, other]) {
-    git(root, 'clone', '-q', remote, each);
-    git(each, 'switch', '-q', '-c', branch);
+    await git(root, 'clone', '-q', remote, each);
+    await git(each, 'switch', '-q', '-c', branch);
   }
-  await commitIn(other, 'secret.txt');
-  const commit = await commitIn(repository, 'a.txt');
+  await commitFile(other, 'secret.txt');
+  const commit = await commitFile(repository, 'a.txt');
 
   return {
     directory, repository, other, commit,
@@ -75,7 +62,7 @@ describe('コミットの取り出し', { concurrency: true, timeout: 120_000 },
     await rm(hooks, { recursive: true, force: true });
     await mkdir(hooks);
     for (const name of ['reference-transaction', 'post-checkout', 'pre-auto-gc', 'post-index-change']) await symlink(script, join(hooks, name));
-    for (const key of ['core.fsmonitor', 'core.sshCommand', 'uploadpack.packObjectsHook']) git(repository, 'config', key, script);
+    for (const key of ['core.fsmonitor', 'core.sshCommand', 'uploadpack.packObjectsHook']) await git(repository, 'config', key, script);
     assert.deepEqual(await importCommits(), { commit, hasNewCommits: true });
     assert.equal(existsSync(marker), false);
   });
@@ -91,7 +78,7 @@ describe('コミットの取り出し', { concurrency: true, timeout: 120_000 },
     }],
     ['alternates を書く', async ({ repository, other }) => {
       await writeFile(join(repository, '.git', 'objects', 'info', 'alternates'), `${join(other, '.git', 'objects')}\n`);
-      await writeFile(join(repository, '.git', 'refs', 'heads', branch), `${git(other, 'rev-parse', 'HEAD')}\n`);
+      await writeFile(join(repository, '.git', 'refs', 'heads', branch), `${await git(other, 'rev-parse', 'HEAD')}\n`);
     }],
     ['設定を壊す', ({ repository }) => appendFile(join(repository, '.git', 'config'), '[')],
   ] satisfies [string, (fixture: Awaited<ReturnType<typeof createFixture>>) => Promise<void>][]) {

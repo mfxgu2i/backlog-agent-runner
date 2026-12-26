@@ -8,6 +8,7 @@ import { BacklogClient } from '../../src/daemon/backlog.ts';
 import { writePullRequestComments } from '../../src/daemon/pull-request-comments.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { project, pullRequest, pullRequestComment } from '../support/fixtures.ts';
+import { git } from '../support/git.ts';
 
 let directory: string;
 let backlog: FakeBacklog;
@@ -50,12 +51,11 @@ test('課題用ブランチの PR のコメントを、閉じた PR の分も含
 });
 
 test('行に付いたコメントには、その行を表示するコマンドを添える', async () => {
-  const git = (...args: string[]) => execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8' }).trim();
   const blob = async (text: string) => {
     await writeFile(join(directory, 'blob'), text);
-    return git('hash-object', '-w', 'blob');
+    return git(directory, 'hash-object', '-w', 'blob');
   };
-  git('init', '--quiet');
+  await git(directory, 'init', '--quiet');
   const lines = Array.from({ length: 30 }, (_, index) => `${index + 1}行目`);
   const oldBlobId = await blob(`${lines.join('\n')}\n`);
   const newBlobId = await blob(`${lines.with(1, '直した2行目').join('\n')}\n`);

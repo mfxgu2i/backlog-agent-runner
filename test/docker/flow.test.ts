@@ -14,6 +14,7 @@ import { NO_REQUESTER_COMMENT } from '../../src/daemon/messages.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, comment, issue } from '../support/fixtures.ts';
+import { git } from '../support/git.ts';
 
 const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -30,16 +31,6 @@ async function buildImages(): Promise<void> {
   await build(['-t', image, 'test/docker/fake-agent']);
 }
 
-async function git(...args: string[]): Promise<string> {
-  const env = {
-    PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
-    GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com',
-    GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com',
-  };
-  const { stdout } = await execFileAsync('git', args, { env });
-  return stdout.trim();
-}
-
 const namesIn = (directory: string) => readdir(directory).catch((error: NodeJS.ErrnoException) => {
   if (error.code !== 'ENOENT') throw error;
   return [];
@@ -50,10 +41,10 @@ async function setUp(t: TestContext, { verify = 'none', workMinutes = 60 } = {})
   const seed = join(directory, 'seed');
   const remote = join(directory, 'remote.git');
   const dataDir = join(directory, 'data');
-  await git('init', '--quiet', '--initial-branch=main', seed);
-  await git('-C', seed, 'commit', '--quiet', '--allow-empty', '-m', 'first');
-  await git('-C', seed, 'branch', 'staging');
-  await git('clone', '--quiet', '--bare', seed, remote);
+  await git(directory, 'init', '--quiet', '--initial-branch=main', seed);
+  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'first');
+  await git(seed, 'branch', 'staging');
+  await git(directory, 'clone', '--quiet', '--bare', seed, remote);
 
   const backlog = await FakeBacklog.start();
   const ai = { ...AI, id: randomInt(2 ** 40, 2 ** 47) };
@@ -161,7 +152,7 @@ async function setUp(t: TestContext, { verify = 'none', workMinutes = 60 } = {})
       assert.ok(!written.includes(LLM_KEY), 'LLM の API キーが残っています');
     },
 
-    branches: () => git('--git-dir', remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'),
+    branches: () => git(remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'),
     pullRequestPosts: () => backlog.requests.filter(
       (request) => request.method === 'POST' && request.path.endsWith('/pullRequests')),
   };
@@ -209,7 +200,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const url = `${scenario.backlog.url}/git/PROJ/website/pullRequests/${scenario.backlog.pullRequests[0]!.number}`;
     assert.ok(reported.startsWith(`PR を作りました。\n${url}\n\n作業しました。***`), reported);
 
-    const show = (...args: string[]) => git('--git-dir', scenario.remote, ...args);
+    const show = (...args: string[]) => git(scenario.remote, ...args);
     const seen = JSON.parse(await show('show', `${branch}:seen.json`));
     assert.deepEqual(seen.attachments, [{ name: '1-hours.txt', content: '9時から18時' }]);
     assert.equal(seen.llmKeyHash, hash('sha256', LLM_KEY));
@@ -229,7 +220,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const branch = `feature/${target.issueKey}`;
     scenario.startDaemon();
     await scenario.finished(target);
-    const first = await git('--git-dir', scenario.remote, 'rev-parse', branch);
+    const first = await git(scenario.remote, 'rev-parse', branch);
 
     scenario.backlog.comments.push(comment({
       createdUser: requester,
@@ -239,9 +230,9 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     await scenario.finished(target, 2);
     await scenario.assertNothingLeft();
 
-    const second = await git('--git-dir', scenario.remote, 'rev-parse', branch);
+    const second = await git(scenario.remote, 'rev-parse', branch);
     assert.notEqual(second, first);
-    await git('--git-dir', scenario.remote, 'merge-base', '--is-ancestor', first, second);
+    await git(scenario.remote, 'merge-base', '--is-ancestor', first, second);
     assert.equal(scenario.pullRequestPosts().length, 1);
     assert.equal(scenario.backlog.pullRequests.length, 1);
     assert.equal(scenario.backlog.updates.length, 2);
@@ -255,14 +246,14 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const branch = `feature/${target.issueKey}`;
     scenario.startDaemon();
     await scenario.finished(target);
-    const first = await git('--git-dir', scenario.remote, 'rev-parse', branch);
+    const first = await git(scenario.remote, 'rev-parse', branch);
 
     target.description = '筋書き: noCommit';
     target.assignee = scenario.ai;
     await scenario.finished(target, 2);
     await scenario.assertNothingLeft();
 
-    assert.equal(await git('--git-dir', scenario.remote, 'rev-parse', branch), first);
+    assert.equal(await git(scenario.remote, 'rev-parse', branch), first);
     assert.equal(scenario.pullRequestPosts().length, 1);
     const url = `${scenario.backlog.url}/git/PROJ/website/pullRequests/${scenario.backlog.pullRequests[0]!.number}`;
     assert.equal(
@@ -278,7 +269,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const branch = `feature/${target.issueKey}`;
     scenario.startDaemon();
     await scenario.finished(target);
-    const first = await git('--git-dir', scenario.remote, 'rev-parse', branch);
+    const first = await git(scenario.remote, 'rev-parse', branch);
 
     scenario.backlog.pullRequests[0]!.status = { id: 2, name: 'Closed' };
     target.description = '筋書き: noCommit';
@@ -286,7 +277,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     await scenario.finished(target, 2);
     await scenario.assertNothingLeft();
 
-    assert.equal(await git('--git-dir', scenario.remote, 'rev-parse', branch), first);
+    assert.equal(await git(scenario.remote, 'rev-parse', branch), first);
     assert.equal(scenario.pullRequestPosts().length, 1);
     assert.equal(
       scenario.backlog.updates[1]!.comment,
@@ -341,7 +332,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     assert.match(reported, /^PR を作りました。/, await scenario.context());
     assert.equal(scenario.pullRequestPosts().length, 1);
-    const count = await git('--git-dir', scenario.remote, 'rev-list', '--count', `main..feature/${target.issueKey}`);
+    const count = await git(scenario.remote, 'rev-list', '--count', `main..feature/${target.issueKey}`);
     assert.equal(count, '1');
   });
 

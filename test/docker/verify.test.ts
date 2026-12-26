@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { RequestLog } from '../../src/daemon/request-log.ts';
 import { verify } from '../../src/daemon/verify.ts';
 import { buildTestImage, containerExists, testImage } from '../support/docker.ts';
+import { commitFile, git } from '../support/git.ts';
 
 describe('検証', { concurrency: true, timeout: 120_000 }, () => {
   let root: string;
@@ -19,17 +19,9 @@ describe('検証', { concurrency: true, timeout: 120_000 }, () => {
     root = await mkdtemp(join(tmpdir(), 'verify-test-'));
     const seed = join(root, 'seed');
     bareDirectory = join(root, 'bare.git');
-    const git = (...args: string[]) =>
-      execFileSync('git', ['-c', 'user.name=ai', '-c', 'user.email=ai@example.jp', ...args], {
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-      }).trim();
-    git('init', '-q', '-b', 'agent-result', seed);
-    await writeFile(join(seed, 'a.txt'), 'expected\n');
-    git('-C', seed, 'add', 'a.txt');
-    git('-C', seed, 'commit', '-q', '-m', 'a');
-    commit = git('-C', seed, 'rev-parse', 'HEAD');
-    git('clone', '-q', '--bare', seed, bareDirectory);
+    await git(root, 'init', '-q', '-b', 'agent-result', seed);
+    commit = await commitFile(seed, 'a.txt', 'expected\n');
+    await git(root, 'clone', '-q', '--bare', seed, bareDirectory);
   });
 
   after(() => rm(root, { recursive: true, force: true }));

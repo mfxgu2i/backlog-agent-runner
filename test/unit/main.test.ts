@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { access, chmod, lstat, mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,7 @@ import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { start } from '../../src/daemon/main.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, issue } from '../support/fixtures.ts';
+import { git } from '../support/git.ts';
 
 const LLM_KEY = 'sk-test-0123456789';
 const env = { BACKLOG_API_KEY: FakeBacklog.API_KEY, LLM_API_KEY: LLM_KEY };
@@ -223,12 +224,9 @@ function spawnDaemon() {
 async function startWorkingDaemon() {
   const remote = join(root, 'remote.git');
   const seed = join(root, 'seed');
-  const git = (...args: string[]) => execFileSync('git', args, {
-    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-  });
-  git('init', '--quiet', '--initial-branch=main', seed);
-  git('-C', seed, '-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'first');
-  git('clone', '--quiet', '--bare', seed, remote);
+  await git(root, 'init', '--quiet', '--initial-branch=main', seed);
+  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'first');
+  await git(root, 'clone', '--quiet', '--bare', seed, remote);
   backlog.sshUrl = remote;
   backlog.issues = [issue({ createdUser: requester })];
 

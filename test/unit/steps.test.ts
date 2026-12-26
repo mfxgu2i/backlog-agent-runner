@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -12,11 +11,10 @@ import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { createSteps } from '../../src/daemon/steps.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, comment, issue, pullRequest, pullRequestComment } from '../support/fixtures.ts';
+import { git } from '../support/git.ts';
 
 const KEY = 'sk-test-0123456789';
 const submitted = { title: `件名 ${KEY}`, description: `説明 ${KEY}`, report: '報告' };
-const gitEnvironment = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-const git = (...args: string[]) => execFileSync('git', args, { env: gitEnvironment, encoding: 'utf8' }).trim();
 
 const fakeDocker = (behavior: string) => `#!${process.execPath}
 const fs = require('node:fs');
@@ -86,11 +84,10 @@ beforeEach(async () => {
   binDir = join(root, 'bin');
   for (const each of [binDir, join(dataDir, 'work'), join(dataDir, 'logs')]) await mkdir(each, { recursive: true });
   const seed = join(root, 'seed');
-  git('init', '--quiet', '--bare', '--initial-branch=main', remote);
-  git('init', '--quiet', '--initial-branch=main', seed);
-  git('-C', seed, '-c', 'user.name=seed', '-c', 'user.email=seed@example.com', '-c', 'commit.gpgsign=false',
-    'commit', '--quiet', '--allow-empty', '-m', 'seed');
-  git('-C', seed, 'push', '--quiet', remote, 'main', 'main:staging');
+  await git(root, 'init', '--quiet', '--bare', '--initial-branch=main', remote);
+  await git(root, 'init', '--quiet', '--initial-branch=main', seed);
+  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'seed');
+  await git(seed, 'push', '--quiet', remote, 'main', 'main:staging');
   await useDocker(working);
   process.env.PATH = `${binDir}${delimiter}${originalPath}`;
 
@@ -134,7 +131,7 @@ async function readLog(): Promise<string> {
 test('準備から後片付けまでを、部品をつないで進める', async () => {
   const { workspace, origin } = await prepare();
   assert.equal(workspace.branch, 'feature/PROJ-1');
-  assert.deepEqual(origin, { repositoryUrl: remote, startCommit: git('-C', remote, 'rev-parse', 'main') });
+  assert.deepEqual(origin, { repositoryUrl: remote, startCommit: await git(remote, 'rev-parse', 'main') });
   assert.equal(await readFile(join(workspace.materials, 'attachments', '7-.._a.txt'), 'utf8'), '添付の中身');
   assert.match(await readFile(join(workspace.materials, 'comments.md'), 'utf8'), /頼みます/);
 
@@ -165,7 +162,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
   const verification = await steps.verify(request, workspace, commit);
   assert.deepEqual(verification, { kind: 'skipped' });
   await steps.push(workspace);
-  assert.equal(git('-C', remote, 'rev-parse', 'feature/PROJ-1'), commit);
+  assert.equal(await git(remote, 'rev-parse', 'feature/PROJ-1'), commit);
 
   const opened = await steps.openPullRequest(request, workspace, submitted, verification, { isUnchanged: false });
   assert.deepEqual(opened, { url: `${backlog.url}/git/PROJ/website/pullRequests/1`, change: 'created' });
