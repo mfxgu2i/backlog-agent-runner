@@ -1,0 +1,30 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pullRequestsPath, type BacklogClient, type Comment } from './backlog.ts';
+import type { ProjectConfig } from './config.ts';
+import { commentTexts } from './materials.ts';
+
+// 位置を表す4つの項目は、Backlog API のドキュメントに載っていない
+export type PullRequestComment = Comment & {
+  filePath?: string | null; position?: number | null; oldBlobId?: string | null; newBlobId?: string | null;
+};
+
+function commentedLine({ filePath, position, oldBlobId, newBlobId }: PullRequestComment): string {
+  if (!position) return '';
+  const lines = oldBlobId && newBlobId
+    ? `git diff -U1000000 ${oldBlobId} ${newBlobId} | sed '1,/^@@/d'`
+    : `git cat-file -p ${newBlobId ?? oldBlobId}`;
+  return `ファイル \`${filePath}\` の、次のコマンドで表示される行へのコメント\n\n    ${lines} | sed -n ${position}p\n\n`;
+}
+
+export async function writePullRequestComments(directory: string, { client, project, branch }: {
+  client: BacklogClient; project: ProjectConfig; branch: string;
+}): Promise<void> {
+  const texts: string[] = [];
+  for (const { number, status } of await client.getPullRequests(project, branch)) {
+    const comments = await client.getComments<PullRequestComment>(`${pullRequestsPath(project)}/${number}/comments`);
+    texts.push(`# PR #${number}（${status.name}）\n`, ...commentTexts(comments.map((comment) =>
+      ({ ...comment, content: comment.content && commentedLine(comment) + comment.content }))));
+  }
+  await writeFile(join(directory, 'pull-request-comments.md'), texts.join('\n'));
+}

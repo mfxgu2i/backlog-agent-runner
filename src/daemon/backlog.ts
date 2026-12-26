@@ -1,0 +1,174 @@
+import type { ProjectConfig } from './config.ts';
+import { hideSecret } from './secret.ts';
+
+export type User = { id: number; name: string };
+export type Issue = {
+  id: number; projectId: number; issueKey: string; summary: string; description: string;
+  status: { id: number }; assignee: User | null; createdUser: User | null;
+  attachments: { id: number; name: string }[];
+};
+export type Comment = {
+  id: number; content: string | null; created: string; createdUser: User | null;
+  changeLog: { field: string; newValue: string | null; originalValue: string | null }[];
+};
+export type PullRequest = { number: number; branch: string; base: string; status: { id: number; name: string } };
+type Options = { query?: [string, string][]; form?: Record<string, string> };
+
+const TIMEOUT_MS = 30_000;
+const PAGE_SIZE = 100;
+const CLOSED_ISSUE_STATUS = 4;
+const OPEN_PULL_REQUEST_STATUS = 1;
+const UNSUPPORTED_CHARACTERS = /[\u{10000}-\u{10ffff}]/gu;
+
+export const isClosed = (issue: Issue) => issue.status.id === CLOSED_ISSUE_STATUS;
+export const isOpen = (pullRequest: PullRequest) => pullRequest.status.id === OPEN_PULL_REQUEST_STATUS;
+
+const repositoryPath = ({ key, repository }: ProjectConfig) => `/api/v2/projects/${key}/git/repositories/${repository}`;
+export const pullRequestsPath = (project: ProjectConfig) => `${repositoryPath(project)}/pullRequests`;
+
+export class BacklogClient {
+  #baseUrl: string;
+  #apiKey: string;
+
+  constructor(options: { baseUrl: string; apiKey: string }) {
+    this.#baseUrl = options.baseUrl;
+    this.#apiKey = options.apiKey;
+  }
+
+  getMyself(): Promise<User & { mailAddress: string }> {
+    return this.#json('GET', '/api/v2/users/myself');
+  }
+
+  async getProjectId(projectKey: string): Promise<number> {
+    const project = await this.#json<{ id: number }>('GET', `/api/v2/projects/${projectKey}`);
+    return project.id;
+  }
+
+  getProjectUsers(projectKey: string): Promise<User[]> {
+    return this.#json('GET', `/api/v2/projects/${projectKey}/users`);
+  }
+
+  async getRepositorySshUrl(project: ProjectConfig): Promise<string> {
+    const found = await this.#json<{ sshUrl: string }>('GET', repositoryPath(project));
+    return found.sshUrl;
+  }
+
+  async findOldestOpenIssue(projectIds: number[], assigneeId: number): Promise<Issue | undefined> {
+    const query: [string, string][] = [
+      ...projectIds.map((id): [string, string] => ['projectId[]', String(id)]),
+      ['assigneeId[]', String(assigneeId)],
+      ['sort', 'updated'],
+      ['order', 'asc'],
+    ];
+    for await (const issue of this.#pagedItems<Issue>('/api/v2/issues', query)) {
+      if (!isClosed(issue)) return issue;
+    }
+    return undefined;
+  }
+
+  getIssue(issueKey: string): Promise<Issue> {
+    return this.#json('GET', `/api/v2/issues/${issueKey}`);
+  }
+
+  getIssueComments(issueKey: string): Promise<Comment[]> {
+    return this.getComments(`/api/v2/issues/${issueKey}/comments`);
+  }
+
+  async getComments<T extends Comment>(path: string): Promise<T[]> {
+    const comments = new Map<number, T>();
+    const query: [string, string][] = [['order', 'asc'], ['count', String(PAGE_SIZE)]];
+    let minId: [string, string][] = [];
+    for (;;) {
+      const page = await this.#json<T[]>('GET', path, { query: [...query, ...minId] });
+      const added = page.filter((comment) => !comments.has(comment.id));
+      if (added.length === 0) return [...comments.values()];
+      for (const comment of added) comments.set(comment.id, comment);
+      minId = [['minId', String(added.at(-1)?.id)]];
+    }
+  }
+
+  downloadAttachment(issueKey: string, attachmentId: number): Promise<Uint8Array> {
+    return this.#send('GET', `/api/v2/issues/${issueKey}/attachments/${attachmentId}`);
+  }
+
+  async commentAndAssign(issueKey: string, comment: string, assigneeId: number | null): Promise<void> {
+    const path = `/api/v2/issues/${issueKey}`;
+    const issue = await this.#json<Issue>('PATCH', path, {
+      form: { comment, assigneeId: String(assigneeId ?? '') },
+    });
+    if ((issue.assignee?.id ?? null) !== assigneeId) {
+      throw new Error(`PATCH ${path} の応答で、担当者が指定のとおりに変わっていません`);
+    }
+  }
+
+  async getPullRequests(project: ProjectConfig, branch: string): Promise<PullRequest[]> {
+    const found: PullRequest[] = [];
+    for await (const each of this.#pagedItems<PullRequest>(pullRequestsPath(project), [])) {
+      if (each.branch === branch && each.base === project.targetBranch) found.push(each);
+    }
+    return found.sort((a, b) => a.number - b.number);
+  }
+
+  async createPullRequest(project: ProjectConfig, pullRequest: {
+    summary: string; description: string; branch: string; issueId: number; assigneeId: number;
+  }): Promise<number> {
+    const created = await this.#json<{ number: number }>('POST', pullRequestsPath(project), {
+      form: {
+        ...pullRequest,
+        base: project.targetBranch,
+        issueId: String(pullRequest.issueId),
+        assigneeId: String(pullRequest.assigneeId),
+      },
+    });
+    return created.number;
+  }
+
+  async updatePullRequest(
+    project: ProjectConfig, number: number, texts: { summary: string; description: string },
+  ): Promise<void> {
+    await this.#send('PATCH', `${pullRequestsPath(project)}/${number}`, { form: texts });
+  }
+
+  pullRequestUrl({ key, repository }: ProjectConfig, number: number): string {
+    return `${this.#baseUrl}/git/${key}/${repository}/pullRequests/${number}`;
+  }
+
+  async *#pagedItems<T>(path: string, query: [string, string][]): AsyncGenerator<T> {
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      const page = await this.#json<T[]>('GET', path, {
+        query: [...query, ['count', String(PAGE_SIZE)], ['offset', String(offset)]],
+      });
+      yield* page;
+      if (page.length < PAGE_SIZE) return;
+    }
+  }
+
+  async #json<T>(method: string, path: string, options?: Options): Promise<T> {
+    return JSON.parse(new TextDecoder().decode(await this.#send(method, path, options))) as T;
+  }
+
+  async #send(method: string, path: string, { query = [], form }: Options = {}): Promise<Uint8Array> {
+    const url = new URL(this.#baseUrl + path);
+    url.search = new URLSearchParams([...query, ['apiKey', this.#apiKey]]).toString();
+    let response: Response;
+    let body: Uint8Array;
+    try {
+      response = await fetch(url, {
+        method,
+        body: form && new URLSearchParams(
+          Object.entries(form).map(([name, value]) => [name, value.replace(UNSUPPORTED_CHARACTERS, '〓')])),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      body = await response.bytes();
+    } catch (error) {
+      // 元の例外は URL を持ちうる。API キーが漏れないように、cause には残さない
+      const { name, cause } = error as Error & { cause?: NodeJS.ErrnoException };
+      throw new Error(`${method} ${path} に失敗しました（${cause?.code ?? name}）`);
+    }
+    if (!response.ok) {
+      const details = hideSecret(new TextDecoder().decode(body), this.#apiKey);
+      throw new Error(`${method} ${path} が ${response.status} を返しました: ${details}`);
+    }
+    return body;
+  }
+}
