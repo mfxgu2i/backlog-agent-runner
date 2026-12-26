@@ -53,8 +53,7 @@ async function setUp(t: TestContext, { verify = 'none', workMinutes = 60 } = {})
   backlog.users = [ai, requester];
   backlog.sshUrl = remote;
 
-  const configPath = join(directory, 'config.yaml');
-  await writeFile(configPath, JSON.stringify({
+  await writeFile(join(directory, 'config.yaml'), JSON.stringify({
     backlog: { host: 'example.backlog.jp' },
     dataDir,
     pollSeconds: 0.2,
@@ -126,10 +125,10 @@ async function setUp(t: TestContext, { verify = 'none', workMinutes = 60 } = {})
 
     startDaemon(): void {
       const docker = Object.entries(process.env).filter(([key]) => key.startsWith('DOCKER_'));
-      daemon = spawn(process.execPath, [daemonScript, configPath, backlog.url], {
+      daemon = spawn(process.execPath, [daemonScript, directory, backlog.url], {
         env: {
           ...Object.fromEntries(docker), PATH: process.env.PATH, HOME: process.env.HOME,
-          BACKLOG_API_KEY: FakeBacklog.API_KEY, LLM_API_KEY: LLM_KEY,
+          BACKLOG_AGENT_RUNNER_BACKLOG_API_KEY: FakeBacklog.API_KEY, BACKLOG_AGENT_RUNNER_LLM_API_KEY: LLM_KEY,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
@@ -204,7 +203,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const seen = JSON.parse(await show('show', `${branch}:seen.json`));
     assert.deepEqual(seen.attachments, [{ name: '1-hours.txt', content: '9時から18時' }]);
     assert.equal(seen.llmKeyHash, hash('sha256', LLM_KEY));
-    assert.ok(!('BACKLOG_API_KEY' in seen.env));
+    assert.ok(!('BACKLOG_AGENT_RUNNER_BACKLOG_API_KEY' in seen.env));
     assert.ok(!Object.values(seen.env).includes(FakeBacklog.API_KEY));
     const ai = `${scenario.ai.name} <${scenario.ai.mailAddress}>`;
     assert.equal(await show('log', '-1', '--format=%an <%ae>, %cn <%ce>', branch), `${ai}, ${ai}`);

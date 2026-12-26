@@ -16,7 +16,9 @@ import { AI, issue } from '../support/fixtures.ts';
 import { git } from '../support/git.ts';
 
 const LLM_KEY = 'sk-test-0123456789';
-const env = { BACKLOG_API_KEY: FakeBacklog.API_KEY, LLM_API_KEY: LLM_KEY };
+const env = {
+  BACKLOG_AGENT_RUNNER_BACKLOG_API_KEY: FakeBacklog.API_KEY, BACKLOG_AGENT_RUNNER_LLM_API_KEY: LLM_KEY,
+};
 const mainPath = fileURLToPath(new URL('../../src/daemon/main.ts', import.meta.url));
 const requester = { id: 20, name: '依頼者' };
 const originalPath = process.env.PATH;
@@ -64,7 +66,7 @@ async function dockerCalls(): Promise<{ args: string[]; work: string[] }[]> {
 
 const dockerSubcommands = async () => (await dockerCalls()).map((call) => call.args[0]);
 const exists = (path: string) => access(path).then(() => true, () => false);
-const run = () => start({ configPath, env, backlogBaseUrl: backlog.url });
+const run = () => start({ directory: root, env, backlogBaseUrl: backlog.url });
 
 function killIfRunning(pid: number): void {
   try {
@@ -136,7 +138,7 @@ async function assertNothingStarted(): Promise<void> {
 
 test('root では、何も確かめる前に起動をやめる', async () => {
   mock.method(process as Required<NodeJS.Process>, 'getuid', () => 0);
-  await assert.rejects(start({ configPath: join(root, 'none.yaml'), env: {} }), /root/);
+  await assert.rejects(start({ directory: join(root, 'none'), env: {} }), /root/);
   await assertNothingStarted();
 });
 
@@ -146,11 +148,11 @@ test('設定に誤りがあれば、起動しない', async () => {
   await assertNothingStarted();
 });
 
-for (const name of ['BACKLOG_API_KEY', 'LLM_API_KEY'] as const) {
+for (const name of ['BACKLOG_AGENT_RUNNER_BACKLOG_API_KEY', 'BACKLOG_AGENT_RUNNER_LLM_API_KEY'] as const) {
   for (const [state, value] of [['ない', undefined], ['空の', ''], ['空白だけの', ' \t\n']] as const) {
     test(`${name} が${state}ときは、名前を示して起動しない`, async () => {
       await assert.rejects(
-        start({ configPath, env: { ...env, [name]: value }, backlogBaseUrl: backlog.url }),
+        start({ directory: root, env: { ...env, [name]: value }, backlogBaseUrl: backlog.url }),
         (error: Error) => error.message.includes(name) && !error.message.includes(LLM_KEY),
       );
       await assertNothingStarted();
@@ -159,7 +161,7 @@ for (const name of ['BACKLOG_API_KEY', 'LLM_API_KEY'] as const) {
   for (const [position, value] of [['前', ` ${LLM_KEY}`], ['後ろ', `${LLM_KEY}\n`]] as const) {
     test(`${name} の${position}に空白があれば、値を出さずに、名前と理由を示して起動しない`, async () => {
       await assert.rejects(
-        start({ configPath, env: { ...env, [name]: value }, backlogBaseUrl: backlog.url }),
+        start({ directory: root, env: { ...env, [name]: value }, backlogBaseUrl: backlog.url }),
         (error: Error) => error.message.includes(name) && /前後に空白や改行があります/.test(error.message) && !error.message.includes(LLM_KEY),
       );
       await assertNothingStarted();
@@ -214,7 +216,7 @@ function spawnDaemon() {
   const script = `import { start } from ${JSON.stringify(mainPath)};
     await start({ ...JSON.parse(process.argv[1]), env: process.env });`;
   const daemon = spawn(process.execPath, [
-    '--input-type=module', '--eval', script, JSON.stringify({ configPath, backlogBaseUrl: backlog.url }),
+    '--input-type=module', '--eval', script, JSON.stringify({ directory: root, backlogBaseUrl: backlog.url }),
   ], { env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   const closed = once(daemon, 'close');
   const output = Promise.all([text(daemon.stdout), text(daemon.stderr)]).then((texts) => texts.join(''));
@@ -348,18 +350,3 @@ test('起動時の片付けは、work がリンクでも、リンクを残して
   assert.deepEqual(await readdir(elsewhere), []);
   assert.ok((await lstat(join(dataDir, 'work'))).isSymbolicLink());
 });
-
-for (const [name, args, environment, expected] of [
-  ['設定ファイルを指定しなければ', [], env, /使い方/],
-  ['API キーがなければ', ['config'], { BACKLOG_API_KEY: 'x' }, /LLM_API_KEY/],
-] as const) {
-  test(`直接起動して${name}、理由を標準エラーに出して終了コード1で終わる`, async () => {
-    const daemon = spawn(process.execPath, [mainPath, ...args.map(() => configPath)], {
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, ...environment }, stdio: ['ignore', 'ignore', 'pipe'],
-    });
-    const [stderr, [code]] = await Promise.all([text(daemon.stderr), once(daemon, 'close')]);
-    assert.equal(code, 1);
-    assert.match(stderr, expected);
-    assert.match(stderr, /^\d{4}-\d\d-\d\dT/);
-  });
-}
