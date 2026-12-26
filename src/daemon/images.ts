@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { packageRoot, packageVersion } from '../package-root.ts';
 import { docker, dockerBuild } from './docker.ts';
 import { messageOf } from './error-message.ts';
+import { ifExists } from './files.ts';
 import { ENV_FILE, type Settings } from './settings.ts';
 
 const BASE_REPOSITORY = 'backlog-agent-runner-base';
@@ -44,10 +45,7 @@ function contains(directory: string, path: string): boolean {
 }
 
 async function assertEnvFileStaysOut(contexts: Map<string, string>, directory: string): Promise<void> {
-  const envFile = await realpath(join(directory, ENV_FILE)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-    return undefined;
-  });
+  const envFile = await ifExists(realpath(join(directory, ENV_FILE)));
   if (!envFile) return;
   for (const [key, context] of contexts) {
     if (!contains(await realpath(context), envFile)) continue;

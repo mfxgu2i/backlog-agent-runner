@@ -8,11 +8,13 @@ import { includesSecret } from './secret.ts';
 
 export const RESULT_BRANCH = 'agent-result';
 
+const REQUIRED_VERSION = { major: 2, minor: 32 };
 const DEFAULT_TIMEOUTS_MS = { transfer: 10 * 60_000, other: 60_000 };
 const STDERR_LIMIT = 100_000;
 
 type RunOptions = { timeoutMs?: number; input?: string };
 
+const LOCAL_BRANCH_PREFIX = 'refs/heads/';
 const remoteRef = (branch: string) => `refs/remotes/origin/${branch}`;
 
 const exitedWith = (error: Error, code: number) => (error.cause as { code?: unknown }).code === code;
@@ -35,6 +37,25 @@ export class Git {
 
   async version(): Promise<string> {
     return this.#run(['--version']);
+  }
+
+  async assertSupported(): Promise<void> {
+    const version = await this.version();
+    const [major = 0, minor = 0] = (/\d+\.\d+/.exec(version)?.[0] ?? '').split('.').map(Number);
+    const required = REQUIRED_VERSION;
+    if (major > required.major || (major === required.major && minor >= required.minor)) return;
+    throw new Error(`Git ${required.major}.${required.minor} 以降が必要です（いまは ${version}）`);
+  }
+
+  async remoteBranches(url: string): Promise<{ branches: string[]; defaultBranch: string | undefined }> {
+    const output = await this.#run(['ls-remote', '--symref', '--', url, 'HEAD', `${LOCAL_BRANCH_PREFIX}*`]);
+    const lines = output.split('\n').map((line) => line.split('\t'));
+    const nameOf = (ref: string) => ref.slice(LOCAL_BRANCH_PREFIX.length);
+    const symbolic = lines.find(([target, ref]) => ref === 'HEAD' && target?.startsWith(`ref: ${LOCAL_BRANCH_PREFIX}`));
+    return {
+      branches: lines.flatMap(([, ref]) => (ref?.startsWith(LOCAL_BRANCH_PREFIX) ? [nameOf(ref)] : [])),
+      defaultBranch: symbolic && nameOf(symbolic[0]!.slice('ref: '.length)),
+    };
   }
 
   async cloneForWork(input: {

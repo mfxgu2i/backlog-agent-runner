@@ -423,3 +423,29 @@ test('LLM の API キーを、Git の引数にも環境変数にも渡さない'
   assert.match(text, / cat-file /);
   assert.ok(!text.includes(LLM_KEY));
 });
+
+for (const [version, supported] of [
+  ['git version 2.31.9', false], ['git version 1.99.0', false], ['git version 2.32.0', true],
+  ['git version 2.39.5 (Apple Git-154)', true], ['git version 3.0.0', true],
+] as const) {
+  test(`${version} は、${supported ? '使える' : '必要な版を示して断る'}`, async (t) => {
+    const { root } = await createFixture(t);
+    await withFakeGit(root, `#!/bin/sh\necho '${version}'\n`, async () => {
+      if (supported) await git.assertSupported();
+      else await assert.rejects(git.assertSupported(), /2\.32/);
+    });
+  });
+}
+
+test('接続先のブランチと、既定のブランチを返す', async (t) => {
+  const { root, remote, seed } = await createFixture(t);
+  await run(seed, 'tag', 'v1');
+  await run(seed, 'push', '-q', remote, 'main:release/1', 'v1');
+  assert.deepEqual(await git.remoteBranches(remote), {
+    branches: ['feature/PROJ-2', 'main', 'release/1'], defaultBranch: 'main',
+  });
+
+  const empty = join(root, 'empty.git');
+  await run(root, 'init', '-q', '--bare', '-b', 'main', empty);
+  assert.deepEqual(await git.remoteBranches(empty), { branches: [], defaultBranch: undefined });
+});

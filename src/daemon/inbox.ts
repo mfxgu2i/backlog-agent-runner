@@ -1,9 +1,10 @@
 import { constants } from 'node:fs';
-import { open, readdir, rename, writeFile, type FileHandle } from 'node:fs/promises';
+import { open, readdir, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { requestSchema, type AgentRequest, type AgentResponse } from '../shared/exchange.ts';
 import { messageOf } from './error-message.ts';
+import { replaceFile } from './files.ts';
 
 const REQUEST_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
 const MAX_BYTES = 256 * 1024;
@@ -44,10 +45,8 @@ export class RequestInbox {
     return { accepted: true, message: '受け付けました。作業を終えてください。' };
   }
 
-  async #respond(name: string, response: AgentResponse): Promise<void> {
-    const path = join(this.#directories.responses, name);
-    await writeFile(`${path}.tmp`, JSON.stringify(response));
-    await rename(`${path}.tmp`, path);
+  #respond(name: string, response: AgentResponse): Promise<void> {
+    return replaceFile(join(this.#directories.responses, name), JSON.stringify(response));
   }
 }
 

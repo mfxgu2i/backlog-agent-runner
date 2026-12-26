@@ -1,7 +1,7 @@
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { parseConfig, type Config } from './config.ts';
+import { readIfExists } from './files.ts';
 
 export const CONFIG_FILE = 'config.yaml';
 export const ENV_FILE = '.env';
@@ -10,13 +10,6 @@ export type Settings = { directory: string; config: Config; backlogApiKey: strin
 
 export function assertNotRoot(): void {
   if (process.getuid!() === 0) throw new Error('root では動かせません。root でないユーザーで起動してください');
-}
-
-async function readIfExists(path: string): Promise<string | undefined> {
-  return readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-    return undefined;
-  });
 }
 
 function requiredVariable(env: NodeJS.ProcessEnv, name: string): string {

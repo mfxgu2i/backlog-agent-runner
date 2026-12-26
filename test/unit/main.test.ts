@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { access, chmod, lstat, mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -117,6 +118,11 @@ projects:
   process.env.PATH = `${binDir}${delimiter}${originalPath}`;
   backlog = await FakeBacklog.start();
   backlog.users = [AI, requester];
+  const seed = join(root, 'seed');
+  await git(root, 'init', '--quiet', '--initial-branch=main', seed);
+  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'first');
+  backlog.sshUrl = join(root, 'remote.git');
+  await git(root, 'clone', '--quiet', '--bare', seed, backlog.sshUrl);
   listeners = Object.fromEntries(signals.map((signal) => [signal, process.listeners(signal)]));
 });
 
@@ -227,14 +233,7 @@ function spawnDaemon() {
 }
 
 async function startWorkingDaemon() {
-  const remote = join(root, 'remote.git');
-  const seed = join(root, 'seed');
-  await git(root, 'init', '--quiet', '--initial-branch=main', seed);
-  await git(seed, 'commit', '--quiet', '--allow-empty', '-m', 'first');
-  await git(root, 'clone', '--quiet', '--bare', seed, remote);
-  backlog.sshUrl = remote;
   backlog.issues = [issue({ createdUser: requester })];
-
   const { daemon, closed, output } = spawnDaemon();
   const stop = async () => {
     daemon.kill('SIGKILL');
@@ -288,7 +287,7 @@ test('片付けの途中で、プロセスグループにもう一度 SIGINT が
   }
 });
 
-test('Git が動いているあいだに合図を受けたら、コンテナを消す前に、Git をグループごと止める', async () => {
+test('準備の Git が動いているあいだに合図を受けたら、コンテナを消す前に、Git をグループごと止める', async () => {
   const pidFile = join(binDir, 'ssh.pid');
   const seenFile = join(binDir, 'seen');
   await command('ssh', `#!/bin/sh\necho $$ > '${pidFile}.tmp'\nmv '${pidFile}.tmp' '${pidFile}'\nexec sleep 60\n`);
@@ -318,6 +317,65 @@ echo stopped > '${seenFile}'
     daemon.kill('SIGKILL');
     if (await exists(pidFile)) killIfRunning(Number(await readFile(pidFile, 'utf8')));
   }
+});
+
+test('ビルドの途中で合図を受けたら、ビルドを止めて終わる', async () => {
+  const pidFile = join(binDir, 'build.pid');
+  await command('docker', `#!/bin/sh
+[ "$1" = build ] || exit 0
+echo $$ > '${pidFile}.tmp'
+mv '${pidFile}.tmp' '${pidFile}'
+exec sleep 60
+`);
+  const { daemon, closed, output } = spawnDaemon();
+  try {
+    await until(() => exists(pidFile));
+    daemon.kill('SIGTERM');
+    assert.deepEqual(await closed, [0, null], await output);
+    assert.throws(() => process.kill(Number(readFileSync(pidFile, 'utf8')), 0), { code: 'ESRCH' });
+  } finally {
+    daemon.kill('SIGKILL');
+    if (await exists(pidFile)) killIfRunning(Number(await readFile(pidFile, 'utf8')));
+  }
+});
+
+test('もう1つ動いていれば、コンテナを片付ける前に起動をやめる', async () => {
+  const { stop } = await startWorkingDaemon();
+  try {
+    const before = (await dockerCalls()).length;
+    await assert.rejects(run(), /すでに動いています/);
+    assert.deepEqual(await callsAfter(before), [['version']]);
+  } finally {
+    await stop();
+  }
+});
+
+test('設定したブランチがなければ、残ったコンテナを片付けてから、ビルドせずに起動をやめる', async () => {
+  const text = await readFile(configPath, 'utf8');
+  await writeFile(configPath, text.replace('targetBranch: main', 'targetBranch: none'));
+  await assert.rejects(run(), /website に none ブランチがありません/);
+  assert.deepEqual(await dockerSubcommands(), ['version', 'ps', 'rm']);
+});
+
+test('待ち始めたら、アカウントの名前と対象を示し、ready.json に書く', async () => {
+  const { daemon, output, closed } = spawnDaemon();
+  try {
+    await until(() => exists(join(dataDir, 'ready.json')));
+    assert.deepEqual(JSON.parse(await readFile(join(dataDir, 'ready.json'), 'utf8')), { pid: daemon.pid, account: AI.name });
+    daemon.kill('SIGTERM');
+    await closed;
+    assert.ok((await output).includes(`依頼を待ちます（アカウント: ${AI.name}、プロジェクト: PROJ）`), await output);
+  } finally {
+    daemon.kill('SIGKILL');
+  }
+});
+
+test('前回の ready.json は、待ち始める前に消す', async () => {
+  await mkdir(dataDir);
+  await writeFile(join(dataDir, 'ready.json'), '{"pid":1,"account":"old"}');
+  backlog.failNext(401);
+  await assert.rejects(run(), /401/);
+  assert.equal(await exists(join(dataDir, 'ready.json')), false);
 });
 
 test('終了前の片付けは、Docker が応答しなければ時間の上限で失敗にする', async () => {
