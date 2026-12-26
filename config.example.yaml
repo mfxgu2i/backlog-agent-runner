@@ -1,0 +1,15 @@
+backlog:
+  host: example.backlog.jp
+dataDir: /var/lib/backlog-agent-runner
+pollSeconds: 60
+limits:
+  workMinutes: 60
+  verifyMinutes: 15
+  usd: 5
+projects:
+  PROJ:
+    repository: website
+    baseBranch: main
+    targetBranch: staging
+    image: proj-agent:latest
+    verify: npm ci && npm run build && npm run check
