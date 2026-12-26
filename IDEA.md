@@ -130,3 +130,4 @@ sequenceDiagram
 - デプロイ
 - Slack やメールなど Backlog 以外への通知と、専用の管理画面
 - GitHub など他の Git ホスティングへの対応
+- Windows への対応（対象の OS は macOS と Linux だけにする）
