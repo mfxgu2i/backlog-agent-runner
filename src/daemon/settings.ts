@@ -19,13 +19,17 @@ function requiredVariable(env: NodeJS.ProcessEnv, name: string): string {
   return value;
 }
 
-export async function loadSettings(directory: string, env: NodeJS.ProcessEnv): Promise<Settings> {
+export async function loadConfig(directory: string): Promise<Config> {
   const configPath = join(directory, CONFIG_FILE);
   const configText = await readIfExists(configPath);
   if (configText === undefined) {
     throw new Error(`設定ファイルがありません: ${configPath}\nbacklog-agent-runner init で作れます`);
   }
-  const config = parseConfig(configText);
+  return parseConfig(configText);
+}
+
+export async function loadSettings(directory: string, env: NodeJS.ProcessEnv): Promise<Settings> {
+  const config = await loadConfig(directory);
   Object.assign(env, parseEnv(await readIfExists(join(directory, ENV_FILE)) ?? ''));
   return {
     directory,

@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
+import { INTERRUPTED_COMMENT } from '../../src/daemon/messages.ts';
+import { loadSettings } from '../../src/daemon/settings.ts';
+import { readReady, writeCurrentIssue } from '../../src/daemon/state-files.ts';
 import type { Registration, ServiceManager } from '../../src/service/manager.ts';
+import { installService, uninstallService } from '../../src/service/service.ts';
+import { AI, issue, requester } from './fixtures.ts';
+import { createServiceFixture } from './service-fixture.ts';
 import { until } from './until.ts';
 
 const job = `import { appendFileSync } from 'node:fs';
@@ -55,6 +61,34 @@ export function testServiceManager(managerOf: () => ServiceManager, directoryOf:
     await manager.unregister();
     assert.notEqual(await registerAndWait(), first);
     await manager.unregister();
+  });
+
+  test('本物の常駐プロセスが待ち始め、強制終了すると起動し直されて、途中で止まった課題を報告する', async (t) => {
+    const { backlog, command, dataDir, directory, remove } = await createServiceFixture();
+    t.after(remove);
+    t.after(() => manager.unregister());
+    const messages: string[] = [];
+    const print = (message: string) => void messages.push(message);
+    await installService({
+      settings: await loadSettings(directory, {}), manager, command, path: process.env.PATH!, print,
+    });
+    assert.ok(messages.join('\n').includes(AI.name));
+
+    const first = (await manager.runningPid())!;
+    const target = issue({ createdUser: requester });
+    backlog.users = [AI, requester];
+    backlog.issues = [target];
+    await writeCurrentIssue(directory, target.issueKey);
+    process.kill(first, 'SIGKILL');
+    await until(async () => {
+      const ready = await readReady(dataDir);
+      return ready !== undefined && ready.pid !== first && ready.pid === await manager.runningPid();
+    }, 40_000);
+    assert.deepEqual(backlog.updates.map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
+    assert.equal(target.assignee?.id, requester.id);
+
+    await uninstallService({ directory, manager, print });
+    assert.equal(await manager.isRegistered(), false);
   });
 
   test('登録がないときに消しても、失敗しない', () => manager.unregister());

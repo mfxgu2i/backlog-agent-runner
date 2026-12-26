@@ -50,6 +50,6 @@ describe('systemd', { timeout: 300_000 }, () => {
       throw new Error(error.stdout, { cause: error });
     });
     t.diagnostic(stdout);
-    assert.match(stdout, /pass 4\b/);
+    assert.match(stdout, /pass 5\b/);
   });
 });

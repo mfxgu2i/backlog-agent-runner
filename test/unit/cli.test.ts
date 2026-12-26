@@ -1,25 +1,25 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeVersionProblem, REQUIRED_NODE_MAJOR } from '../../src/node-version.ts';
 
 const cli = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 
 let home: string;
-before(async () => {
+beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'cli-'));
 });
-after(() => rm(home, { recursive: true, force: true }));
+afterEach(() => rm(home, { recursive: true, force: true }));
 
-function runCli(...args: string[]): Promise<{ code: unknown; stderr: string }> {
+function runCli(...args: string[]): Promise<{ code: unknown; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(process.execPath, [cli, ...args], { env: { PATH: process.env.PATH, HOME: home } }, (error, _, stderr) =>
-      resolve({ code: error ? error.code : 0, stderr }));
+    execFile(process.execPath, [cli, ...args], { env: { PATH: process.env.PATH, HOME: home } }, (error, stdout, stderr) =>
+      resolve({ code: error ? error.code : 0, stdout, stderr }));
   });
 }
 
@@ -42,6 +42,22 @@ test('init は、端末でなければ、理由を示して終わる', async () 
   const { code, stderr } = await runCli('init');
   assert.equal(code, 1);
   assert.match(stderr, /端末/);
+});
+
+for (const args of [['service', 'install'], ['service', 'status']]) {
+  test(`${args.join(' ')} は、設定がなければ、作り方を示して終わる`, async () => {
+    const { code, stderr } = await runCli(...args);
+    assert.equal(code, 1);
+    assert.match(stderr, /設定ファイルがありません[\s\S]*backlog-agent-runner init/);
+  });
+}
+
+test('service status は、API キーがなくても状態を示す', async () => {
+  await mkdir(join(home, '.backlog-agent-runner'));
+  await copyFile('config.example.yaml', join(home, '.backlog-agent-runner', 'config.yaml'));
+  const { code, stdout, stderr } = await runCli('service', 'status');
+  assert.equal(code, 0, stderr);
+  assert.match(stdout, /登録されていません/);
 });
 
 test('Node.js の版が足りなければ、必要な版を示す', () => {

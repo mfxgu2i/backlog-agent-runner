@@ -1,6 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { addAbortListener, once } from 'node:events';
-import { stripVTControlCharacters } from 'node:util';
 import { docker, dockerEnvironment, killRunningCommands } from './docker.ts';
 import { messageOf } from './error-message.ts';
 import type { RequestLog } from './request-log.ts';
@@ -15,9 +14,6 @@ export type ContainerOptions = {
   env: Record<string, string>; network: 'bridge' | 'none'; timeoutMs: number; log: RequestLog;
 };
 export type ContainerResult = { exitCode: number | undefined; timedOut: boolean; outputTail: string };
-
-export const stripControlCharacters = (text: string) =>
-  stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 
 function createArguments({ name, label, image, command, mounts, env, network }: ContainerOptions): string[] {
   return [

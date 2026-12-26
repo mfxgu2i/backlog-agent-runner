@@ -21,7 +21,7 @@ export class FakeBacklog {
   comments: Comment[] = [];
   pullRequests: PullRequest[] = [];
   pullRequestComments = new Map<number, PullRequestComment[]>();
-  ai = AI;
+  ai: typeof AI | undefined = AI;
   users: User[] = [AI];
   attachments = new Map<number, Uint8Array>();
   projectId = 1;
@@ -90,7 +90,9 @@ export class FakeBacklog {
     };
     let match: RegExpExecArray | null;
 
-    if (route === 'GET /users/myself') return send(response, 200, this.ai);
+    if (route === 'GET /users/myself') {
+      return this.ai ? send(response, 200, this.ai) : send(response, 404, { errors: [{ message: 'ユーザーがいません' }] });
+    }
     if ((match = /^GET \/projects\/([^/]+)$/.exec(route))) {
       const projectKey = match[1] === String(this.projectId) ? 'PROJ' : match[1]!;
       if (!this.repositories.has(projectKey)) {
