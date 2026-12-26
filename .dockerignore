@@ -1,6 +1,6 @@
 *
 !package.json
-!package-lock.json
+!npm-shrinkwrap.json
 !src/container
 !src/shared
 !images/base

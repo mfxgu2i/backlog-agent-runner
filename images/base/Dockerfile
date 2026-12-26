@@ -6,11 +6,12 @@ RUN apt-get update \
 RUN git config --system --add safe.directory '*'
 RUN npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 \
   && rm -rf /root/.npm
-RUN printf '#!/bin/sh\nexec node /opt/agent/src/container/run-agent.ts\n' > /usr/local/bin/run-agent \
+RUN mkdir -p /opt/agent/bin && cp /usr/local/bin/node /opt/agent/bin/node
+RUN printf '#!/bin/sh\nexec /opt/agent/bin/node /opt/agent/src/container/run-agent.ts\n' > /usr/local/bin/run-agent \
   && chmod 755 /usr/local/bin/run-agent
 
 WORKDIR /opt/agent
-COPY package.json package-lock.json ./
+COPY package.json npm-shrinkwrap.json ./
 RUN npm ci --omit=dev \
   && rm -rf /root/.npm
 COPY images/base/mcp.json ./

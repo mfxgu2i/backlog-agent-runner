@@ -40,14 +40,24 @@ async function buildTemporaryImage(t: TestContext, dockerfile: string, context: 
   return name;
 }
 
-async function listToolsInContainer() {
+async function nodeProject(t: TestContext, scripts: Record<string, string> = {}): Promise<string> {
+  const context = await temporaryDirectory(t);
+  const project = { name: 'project', version: '1.0.0' };
+  await writeFile(join(context, 'package.json'), JSON.stringify({ ...project, scripts }));
+  await writeFile(join(context, 'package-lock.json'), JSON.stringify({
+    ...project, lockfileVersion: 3, requires: true, packages: { '': project },
+  }));
+  return context;
+}
+
+async function listToolsInContainer(options: string[] = []) {
   const { mcpServers } = JSON.parse(await dockerRun(['cat', '/opt/agent/mcp.json']));
   const { command, args } = mcpServers['backlog-agent-runner'];
   const client = new Client({ name: 'test', version: '0.0.0' });
   await client.connect(
     new StdioClientTransport({
       command: 'docker',
-      args: runArguments([command, ...args], ['-i']),
+      args: runArguments([command, ...args], ['-i', ...options]),
       env: process.env as Record<string, string>,
     }),
   );
@@ -112,7 +122,7 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
 
   test('自分しか読めない権限のファイルから作っても、エージェントは /opt/agent を読めて、書けるのは root だけになる', async (t) => {
     const context = await temporaryDirectory(t);
-    for (const path of ['.dockerignore', 'package.json', 'package-lock.json', 'src/container', 'src/shared', 'images/base']) {
+    for (const path of ['.dockerignore', 'package.json', 'npm-shrinkwrap.json', 'src/container', 'src/shared', 'images/base']) {
       await cp(join(root, path), join(context, path), { recursive: true });
     }
     await run('chmod', ['-R', 'u=rwX,go=', context]);
@@ -121,17 +131,38 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
     assert.equal(await dockerRun(['sh', '-c', script], [], built), '');
   });
 
-  test('Node.js のイメージで、npm ci が HOME に残したファイルを、エージェントが書き換えられる', async (t) => {
-    const context = await temporaryDirectory(t);
-    const project = { name: 'project', version: '1.0.0' };
-    await writeFile(join(context, 'package.json'), JSON.stringify({
-      ...project, scripts: { postinstall: 'mkdir -p "$HOME/.tool" && echo old > "$HOME/.tool/state"' },
-    }));
-    await writeFile(join(context, 'package-lock.json'), JSON.stringify({
-      ...project, lockfileVersion: 3, requires: true, packages: { '': project },
-    }));
-    const built = await buildTemporaryImage(t, 'images/node/Dockerfile', context);
-    const script = 'cat "$HOME/.tool/state" && echo new > "$HOME/.tool/state" && touch "$HOME/.tool/added"';
-    assert.equal(await dockerRun(['sh', '-c', script], [], built), 'old\n');
+  test('PATH の Node.js が使えなくても、run-agent と MCP のサーバーは専用の Node.js で動く', async (t) => {
+    const broken = await temporaryDirectory(t);
+    await writeFile(join(broken, 'node'), '#!/bin/sh\nexit 99\n');
+    await chmod(broken, 0o755);
+    await chmod(join(broken, 'node'), 0o755);
+    const options = ['-v', `${broken}:/broken:ro`, '-v', `${fake}:/fake:ro`, '--env', 'PATH=/broken:/fake:/usr/local/bin:/usr/bin:/bin'];
+    const script = 'mkdir -p /tmp/work/repo && AGENT_WORK_DIR=/tmp/work LLM_BUDGET_USD=5 run-agent';
+    await assert.rejects(dockerRun(['node', '--version'], options), { code: 99 });
+    await assert.rejects(dockerRun(['sh', '-c', script], options), { code: 10 });
+    assert.deepEqual(await listToolsInContainer(options), ['ask', 'submit']);
+  });
+
+  test('Node.js の見本で、版が変わり、npm ci が HOME に残したファイルを、エージェントが書き換えられる', async (t) => {
+    const context = await nodeProject(t, {
+      postinstall: 'mkdir -p "$HOME/.tool" && node --version > "$HOME/.tool/state"',
+    });
+    const built = await buildTemporaryImage(t, 'images/examples/node/Dockerfile', context);
+    const script = 'cat "$HOME/.tool/state" && echo new > "$HOME/.tool/state" && touch "$HOME/.tool/added" && npm --version';
+    assert.match(await dockerRun(['sh', '-c', script], [], built), /^v22\.\S+\n\d+\./);
+  });
+
+  test('Chromium の見本で、ページの画像を撮れる', async (t) => {
+    const example = 'images/examples/chromium';
+    const built = await buildTemporaryImage(t, `${example}/Dockerfile`, join(root, example));
+    const script = 'chromium --headless --no-sandbox --screenshot=/tmp/page.png "data:text/html,<h1>ok</h1>" && test -s /tmp/page.png';
+    await dockerRun(['sh', '-c', script], [], built);
+  });
+
+  test('PHP の見本で、Composer が動く', async (t) => {
+    const example = 'images/examples/php';
+    const built = await buildTemporaryImage(t, `${example}/Dockerfile`, join(root, example));
+    const script = 'mkdir /tmp/project && cd /tmp/project && echo "{}" > composer.json && composer install && test -d vendor && php --version';
+    assert.match(await dockerRun(['sh', '-c', script], [], built), /PHP 8\./);
   });
 });
