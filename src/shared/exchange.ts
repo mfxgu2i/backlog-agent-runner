@@ -1,0 +1,36 @@
+import { z } from 'zod';
+
+export type SubmitRequest = {
+  tool: 'submit';
+  arguments: { title: string; description: string; report: string };
+};
+export type AskRequest = { tool: 'ask'; arguments: { question: string } };
+export type AgentRequest = SubmitRequest | AskRequest;
+export type AgentResponse = { accepted: boolean; message: string };
+
+const text = z.string().regex(/\S/, '空白以外の文字を含めてください');
+
+const submitShape = {
+  title: text.max(200).describe('PR の件名。PR 全体で何を変えたかを1行で書く。'),
+  description: text.max(10_000).describe('PR の説明。何をどう変えたかを、差分を確認するユーザーに向けて書く。続きの作業では、まだマージされていない前の依頼の分も含めて、PR 全体の変更を書く。'),
+  report: text.max(10_000).describe('依頼者への報告。頼まれたのに行わなかったことがあれば、必ず書く。'),
+};
+const askShape = {
+  question: text.max(10_000).describe('依頼者への質問。何が分からず、何を決めてほしいのかを書く。'),
+};
+
+export const requestSchema: z.ZodType<AgentRequest> = z.discriminatedUnion('tool', [
+  z.strictObject({ tool: z.literal('submit'), arguments: z.strictObject(submitShape) }),
+  z.strictObject({ tool: z.literal('ask'), arguments: z.strictObject(askShape) }),
+]);
+
+export const tools: Record<AgentRequest['tool'], { description: string; inputSchema: z.ZodRawShape }> = {
+  submit: {
+    description: '依頼された作業が終わり、変更をすべてコミットしたあとに、1回だけ呼ぶ。受け付けられたら作業を終える。',
+    inputSchema: submitShape,
+  },
+  ask: {
+    description: '依頼に不足や矛盾があるか、技術的に判断がつかず、推測しないと進められないときに呼ぶ。受け付けられたら作業を終える。答えが付くと、新しい依頼としてはじめから作業する。',
+    inputSchema: askShape,
+  },
+};

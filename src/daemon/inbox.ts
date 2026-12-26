@@ -1,0 +1,81 @@
+import { constants } from 'node:fs';
+import { open, readdir, rename, writeFile, type FileHandle } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { requestSchema, type AgentRequest, type AgentResponse } from '../shared/exchange.ts';
+import { messageOf } from './error-message.ts';
+
+const REQUEST_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
+const MAX_BYTES = 256 * 1024;
+const MAX_REQUESTS = 100;
+const japanese = z.locales.ja().localeError;
+
+type Parsed = { request: AgentRequest } | { problem: string };
+
+export class RequestInbox {
+  #directories: { requests: string; responses: string };
+  #seen = new Set<string>();
+  #accepted: AgentRequest | undefined;
+
+  constructor(directories: { requests: string; responses: string }) {
+    this.#directories = directories;
+  }
+
+  get accepted(): AgentRequest | undefined {
+    return this.#accepted;
+  }
+
+  async scan(): Promise<void> {
+    for (const name of await readdir(this.#directories.requests)) {
+      if (!REQUEST_NAME.test(name) || this.#seen.has(name)) continue;
+      if (this.#seen.size >= MAX_REQUESTS) throw new Error(`要求が${MAX_REQUESTS}件を超えました`);
+      this.#seen.add(name);
+      await this.#respond(name, await this.#handle(name));
+    }
+  }
+
+  async #handle(name: string): Promise<AgentResponse> {
+    const parsed = await readRequest(join(this.#directories.requests, name));
+    if ('problem' in parsed) return { accepted: false, message: parsed.problem };
+    if (this.#accepted) {
+      return { accepted: false, message: 'すでに別の要求を受け付けています。作業を終えてください。' };
+    }
+    this.#accepted = parsed.request;
+    return { accepted: true, message: '受け付けました。作業を終えてください。' };
+  }
+
+  async #respond(name: string, response: AgentResponse): Promise<void> {
+    const path = join(this.#directories.responses, name);
+    await writeFile(`${path}.tmp`, JSON.stringify(response));
+    await rename(`${path}.tmp`, path);
+  }
+}
+
+async function readRequest(path: string): Promise<Parsed> {
+  let file: FileHandle;
+  try {
+    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    return { problem: `要求のファイルを開けません（${messageOf(error)}）。通常のファイルを置いて、出し直してください。` };
+  }
+  try {
+    if (!(await file.stat()).isFile()) return { problem: '要求が通常のファイルではありません。出し直してください。' };
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(MAX_BYTES + 1));
+    if (bytesRead > MAX_BYTES) return { problem: '要求が 256 KiB を超えています。短くして出し直してください。' };
+    return parseRequest(buffer.toString('utf8', 0, bytesRead));
+  } finally {
+    await file.close();
+  }
+}
+
+function parseRequest(body: string): Parsed {
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    return { problem: '要求が JSON ではありません。出し直してください。' };
+  }
+  const result = requestSchema.safeParse(json, { error: japanese });
+  if (result.success) return { request: result.data };
+  return { problem: `要求の形が違います。直して出し直してください。\n${z.prettifyError(result.error)}` };
+}
