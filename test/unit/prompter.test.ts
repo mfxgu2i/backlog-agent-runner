@@ -81,7 +81,7 @@ test('標準の答えがなく、空白だけなら、もう一度質問する',
 test('質問の頭に ? を付ける', async () => {
   for (const [question, asked, typed] of [
     ['ブランチ', () => prompter.ask('ブランチ'), 'main'], ['API キー', () => prompter.secret('API キー'), 'sk'],
-    ['リポジトリ', () => prompter.choose('リポジトリ', ['website']), '1'],
+    ['リポジトリ', () => prompter.choose('リポジトリ', ['website']), ''],
   ] as const) {
     const answer = asked();
     input.write(`${typed}\r`);
@@ -90,13 +90,33 @@ test('質問の頭に ? を付ける', async () => {
   }
 });
 
-test('一覧にない番号なら、もう一度質問する', async () => {
-  const answer = prompter.choose('リポジトリ', ['website', 'shop']);
-  input.write('3\r');
-  await until(() => shown().split('リポジトリ').length > 2);
-  input.write('2\r');
-  assert.equal(await answer, 1);
-  assert.match(shown(), /1[^\n]*website[\s\S]*2[^\n]*shop/);
+const DOWN = '\x1b[B';
+const UP = '\x1b[A';
+
+for (const [name, keys, expected] of [
+  ['何も押さずに', '', 0], ['下を1回押して', DOWN, 1], ['下を押してから上を押して', DOWN + UP, 0],
+  ['先頭で上を押して', UP, 2], ['末尾で下を押して', DOWN.repeat(3), 0],
+] as const) {
+  test(`一覧では、${name} Enter を押すと、${expected + 1}番目を選ぶ`, async () => {
+    const answer = prompter.choose('リポジトリ', ['website', 'shop', 'admin']);
+    input.write(`${keys}\r`);
+    assert.equal(await answer, expected);
+    assert.match(shown(), new RegExp(`❯ ${['website', 'shop', 'admin'][expected]}[^❯]*$`));
+  });
+}
+
+test('一覧が長ければ、選んでいるものの前後だけを、何番目かを添えて示す', async () => {
+  const answer = prompter.choose('リポジトリ', Array.from({ length: 30 }, (_, index) => `repo-${index + 1}.`));
+  assert.ok(shown().includes('repo-10.') && !shown().includes('repo-11.'), shown());
+  input.write(`${DOWN.repeat(19)}\r`);
+  assert.equal(await answer, 19);
+  assert.match(shown(), /❯ repo-20\.[^❯]*20\/30[^❯]*$/);
+});
+
+test('一覧を選んでいるときに Ctrl+C を押すと、PromptClosedError で終わる', async () => {
+  const answer = prompter.choose('リポジトリ', ['website']);
+  input.write('\x03');
+  await assert.rejects(answer, PromptClosedError);
 });
 
 for (const [name, key] of [['Ctrl+C', '\x03'], ['Ctrl+D', '\x04']] as const) {

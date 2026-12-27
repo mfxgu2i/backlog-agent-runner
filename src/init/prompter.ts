@@ -1,4 +1,4 @@
-import { createInterface } from 'node:readline';
+import { clearScreenDown, createInterface, cursorTo, moveCursor, type Key } from 'node:readline';
 import { Writable, type Readable } from 'node:stream';
 import { styleText } from 'node:util';
 
@@ -8,13 +8,16 @@ export type Prompter = {
   choose(question: string, options: string[]): Promise<number>;
 };
 
+const MAX_VISIBLE_OPTIONS = 10;
+
 export class PromptClosedError extends Error {}
 
 const discardingOutput = () => new Writable({ write: (_chunk, _encoding, done) => done() });
 
 export function terminalPrompter(input: Readable, output: Writable): Prompter {
   const say = (message: string) => void output.write(`${message}\n`);
-  const mark = styleText('green', '?', { stream: output });
+  const paint = (format: 'green' | 'dim', text: string) => styleText(format, text, { stream: output });
+  const mark = paint('green', '?');
 
   function readAnswer(prompt: string, { hidden }: { hidden: boolean }): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -48,11 +51,32 @@ export function terminalPrompter(input: Readable, output: Writable): Prompter {
     },
     secret: (question) => readRequired(`${mark} ${question}（入力内容は表示されません）: `, { hidden: true }),
     async choose(question, options) {
-      for (;;) {
-        say([`${mark} ${question}`, ...options.map((option, index) => `  ${index + 1}) ${option}`)].join('\n'));
-        const index = Number(await readRequired('番号: ', { hidden: false })) - 1;
-        if (options[index] !== undefined) return index;
+      let selected = 0;
+      const height = Math.min(options.length, MAX_VISIBLE_OPTIONS);
+      const draw = () => {
+        const first = Math.min(Math.max(selected - Math.floor(height / 2), 0), options.length - height);
+        const lines = options.slice(first, first + height).map((option, index) =>
+          first + index === selected ? paint('green', `❯ ${option}`) : `  ${option}`);
+        const position = height < options.length ? paint('dim', `（${selected + 1}/${options.length}）`) : '';
+        output.write(lines.join('\n') + position);
+      };
+      const move = (_text: string | undefined, { name }: Key) => {
+        if (name !== 'up' && name !== 'down') return;
+        selected = (selected + (name === 'down' ? 1 : -1) + options.length) % options.length;
+        cursorTo(output, 0);
+        moveCursor(output, 0, 1 - height);
+        clearScreenDown(output);
+        draw();
+      };
+      say(`${mark} ${question}${paint('dim', '（↑↓ で移動、Enter で決定）')}`);
+      draw();
+      input.on('keypress', move);
+      try {
+        await readAnswer('', { hidden: true });
+      } finally {
+        input.off('keypress', move);
       }
+      return selected;
     },
   };
 }
