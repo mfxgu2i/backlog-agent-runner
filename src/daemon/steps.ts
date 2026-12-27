@@ -169,9 +169,8 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       });
     },
 
-    async hasOnlyClosedPullRequests({ project, issue }, { branch }) {
-      const pullRequests = await client.getPullRequests(project, { issueId: issue.id, branch });
-      return pullRequests.length > 0 && !pullRequests.some(isOpen);
+    async hasPullRequest({ project, issue }, { branch }) {
+      return (await client.getPullRequests(project, { issueId: issue.id, branch })).length > 0;
     },
 
     verify(request, workspace, commit) {
@@ -190,7 +189,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       return git.push({ bareDirectory: workspace.bare, branch: workspace.branch });
     },
 
-    async openPullRequest({ project, issue, requester }, { branch }, submitted, verification, { isUnchanged }) {
+    async openPullRequest({ project, issue, requester }, { branch }, submitted, verification) {
       const texts = {
         summary: clean(submitted.title).replace(/[\n\u2028\u2029]+/g, ' '),
         description: clean(pullRequestDescription(submitted, verification, issue.issueKey)),
@@ -202,10 +201,8 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         });
         return { url: client.pullRequestUrl(project, number), change: 'created' };
       }
-      const url = client.pullRequestUrl(project, open.number);
-      if (isUnchanged) return { url, change: 'unchanged' };
       await client.updatePullRequest(project, open.number, texts);
-      return { url, change: 'updated' };
+      return { url: client.pullRequestUrl(project, open.number), change: 'updated' };
     },
 
     async report(request, { log }, outcome) {

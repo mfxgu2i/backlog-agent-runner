@@ -6,7 +6,6 @@ import type { Verification } from './verify.ts';
 const RETRY_ADVICE = 'もう一度依頼するときは、担当者を私に戻してください。';
 const CHECK_LOG_ADVICE = '同じ失敗が続くときは、私を管理しているユーザーにログの確認を依頼してください。';
 const FAILURE_HEADLINE = '作業を完了できませんでした。';
-const NO_CHANGE_HEADLINE = '今回の作業で変更したファイルはありません。';
 const INTERRUPTION = [
   FAILURE_HEADLINE, '作業の途中で停止しました。', '変更の一部がすでに反映されていることがあります。',
 ].join('\n');
@@ -29,7 +28,6 @@ export const lateCommentsNotice = (count: number) =>
 const pullRequestHeadlines: Record<PullRequestChange, string> = {
   created: 'PR を作成しました。',
   updated: 'PR を更新しました。',
-  unchanged: NO_CHANGE_HEADLINE,
 };
 
 const unexpectedErrors: Record<Stage, string> = {
@@ -57,7 +55,7 @@ export function commentFor(outcome: Outcome, textFormat: TextFormat): string {
     case 'pullRequest':
       return `${pullRequestHeadlines[outcome.change]}\n${outcome.url}\n\n${reportText(outcome, textFormat)}`;
     case 'noChange':
-      return `${NO_CHANGE_HEADLINE}\n\n${reportText(outcome, textFormat)}`;
+      return `今回の作業で変更したファイルはありません。\n\n${reportText(outcome, textFormat)}`;
     case 'question':
       return outcome.question;
     case 'cancelled':

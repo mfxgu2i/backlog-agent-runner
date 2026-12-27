@@ -15,7 +15,7 @@ export type Workspace = {
 };
 export type Origin = { repositoryUrl: string; startCommit: string };
 export type Stage = '準備' | '作業' | '取り込み' | 'PR の確認' | '検証' | 'push' | 'PR の作成か更新';
-export type PullRequestChange = 'created' | 'updated' | 'unchanged';
+export type PullRequestChange = 'created' | 'updated';
 export type AgentReport = { report: string; openItems: readonly string[] };
 export type Outcome =
   | { kind: 'pullRequest'; url: string; change: PullRequestChange } & AgentReport
@@ -34,13 +34,12 @@ export type Steps = {
   importCommits(
     request: IssueRequest, workspace: Workspace, origin: Origin,
   ): Promise<{ commit: string; hasNewCommits: boolean }>;
-  hasOnlyClosedPullRequests(request: IssueRequest, workspace: Workspace): Promise<boolean>;
+  hasPullRequest(request: IssueRequest, workspace: Workspace): Promise<boolean>;
   verify(request: IssueRequest, workspace: Workspace, commit: string): Promise<Verification>;
   isCancelled(request: IssueRequest): Promise<boolean>;
   push(workspace: Workspace): Promise<void>;
   openPullRequest(
     request: IssueRequest, workspace: Workspace, submitted: SubmitRequest['arguments'], verification: Verification,
-    commits: { isUnchanged: boolean },
   ): Promise<{ url: string; change: PullRequestChange }>;
   report(request: IssueRequest, workspace: Workspace, outcome: Outcome): Promise<void>;
   discard(workspace: Workspace): Promise<void>;
@@ -86,10 +85,9 @@ async function work(
   const { commit, hasNewCommits } = await steps.importCommits(request, workspace, origin);
   if (!hasNewCommits) return { kind: 'noChange', report, openItems };
 
-  const isUnchanged = commit === origin.startCommit;
-  if (isUnchanged) {
+  if (commit === origin.startCommit) {
     enter('PR の確認');
-    if (await steps.hasOnlyClosedPullRequests(request, workspace)) return { kind: 'noChange', report, openItems };
+    if (await steps.hasPullRequest(request, workspace)) return { kind: 'noChange', report, openItems };
   }
 
   enter('検証');
@@ -100,7 +98,7 @@ async function work(
   if (await steps.isCancelled(request)) return { kind: 'cancelled' };
   await steps.push(workspace);
   enter('PR の作成か更新');
-  const { url, change } = await steps.openPullRequest(request, workspace, submitted, verification, { isUnchanged });
+  const { url, change } = await steps.openPullRequest(request, workspace, submitted, verification);
   return { kind: 'pullRequest', url, change, report, openItems };
 }
 

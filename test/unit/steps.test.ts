@@ -175,7 +175,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
   await steps.push(workspace);
   assert.equal(await git(remote, 'rev-parse', 'feature/PROJ-1'), commit);
 
-  const opened = await steps.openPullRequest(request, workspace, submitted, verification, { isUnchanged: false });
+  const opened = await steps.openPullRequest(request, workspace, submitted, verification);
   assert.deepEqual(opened, { url: `${backlog.url}/git/PROJ/website/pullRequests/1`, change: 'created' });
   const sent = backlog.requests.find((each) => each.method === 'POST')?.body;
   assert.deepEqual(sent, {
@@ -198,23 +198,18 @@ test('準備から後片付けまでを、部品をつないで進める', async
   assert.match(log, /Z 結果: PR を作成しました。\n/);
 });
 
-for (const [name, isUnchanged, updates] of [
-  ['コミットが増えていれば、件名と説明を置き換える', false, [{
+test('開いている PR があれば、作らずに件名と説明を置き換え、その URL を返す', async () => {
+  backlog.pullRequests = [pullRequest({ number: 3 })];
+  const { workspace } = await prepare();
+  const opened = await steps.openPullRequest(request, workspace, submitted, { kind: 'skipped' });
+  assert.deepEqual(opened, { url: `${backlog.url}/git/PROJ/website/pullRequests/3`, change: 'updated' });
+  assert.ok(!backlog.requests.some((each) => each.method === 'POST'));
+  const sent = backlog.requests.filter((each) => each.method === 'PATCH');
+  assert.deepEqual(sent.map((each) => each.body), [{
     summary: '件名 ***',
     description: '説明 ***\n\n自動検証: なし\n関連する課題: PROJ-1',
-  }]],
-  ['コミットが増えていなければ、件名と説明を変えない', true, []],
-] as const) {
-  test(`開いている PR があれば、作らずにその URL を返し、${name}`, async () => {
-    backlog.pullRequests = [pullRequest({ number: 3 })];
-    const { workspace } = await prepare();
-    const opened = await steps.openPullRequest(request, workspace, submitted, { kind: 'skipped' }, { isUnchanged });
-    assert.deepEqual(opened, { url: `${backlog.url}/git/PROJ/website/pullRequests/3`, change: isUnchanged ? 'unchanged' : 'updated' });
-    assert.ok(!backlog.requests.some((each) => each.method === 'POST'));
-    const sent = backlog.requests.filter((each) => each.method === 'PATCH');
-    assert.deepEqual(sent.map((each) => each.body), updates);
-  });
-}
+  }]);
+});
 
 test('課題用ブランチの PR の件名、説明、コメントを、資料に入れる', async () => {
   backlog.pullRequests = [pullRequest({ number: 3 })];
@@ -225,19 +220,16 @@ test('課題用ブランチの PR の件名、説明、コメントを、資料�
 
 test('開いている PR が2つあれば、新しいほうを置き換える', async () => {
   backlog.pullRequests = [pullRequest({ number: 9 }), pullRequest({ number: 3 })];
-  const opened = await steps.openPullRequest(
-    request, steps.createWorkspace(request), submitted, { kind: 'skipped' }, { isUnchanged: false });
+  const opened = await steps.openPullRequest(request, steps.createWorkspace(request), submitted, { kind: 'skipped' });
   assert.match(opened.url, /\/pullRequests\/9$/);
 });
 
-for (const [name, status, expected] of [
-  ['閉じた PR しかない', 2, true], ['開いている PR がある', 1, false],
-] as const) {
-  test(`${name}ことを、課題用ブランチと統合先で調べる`, async () => {
-    backlog.pullRequests = [pullRequest({ status: { id: status, name: '状態' } })];
-    assert.equal(await steps.hasOnlyClosedPullRequests(request, steps.createWorkspace(request)), expected);
-  });
-}
+test('課題用ブランチから統合先への PR がすでにあるかを、閉じたものも含めて調べる', async () => {
+  const workspace = steps.createWorkspace(request);
+  assert.equal(await steps.hasPullRequest(request, workspace), false);
+  backlog.pullRequests = [pullRequest({ status: { id: 2, name: 'Closed' } })];
+  assert.equal(await steps.hasPullRequest(request, workspace), true);
+});
 
 test('思わぬエラーは、課題には書かず、伏せ字にしてログに書く', async () => {
   await steps.report(request, steps.createWorkspace(request), {
@@ -461,7 +453,7 @@ test('課題と PR には、制御文字を除いてから伏せ字にした文�
   const split = `${KEY.slice(0, 5)}\x00${KEY.slice(5)}`;
   const dirty = `\x1b[31m赤\x1b[0m\x07\r\n\t${split}\x9f`;
   await steps.openPullRequest(
-    request, workspace, { title: `件\n\n名\u2028\x08${split}`, description: dirty, report: '報告', openItems: [] }, { kind: 'skipped' }, { isUnchanged: false });
+    request, workspace, { title: `件\n\n名\u2028\x08${split}`, description: dirty, report: '報告', openItems: [] }, { kind: 'skipped' });
   const sent = backlog.requests.find((each) => each.method === 'POST')?.body;
   assert.equal(sent?.summary, '件 名 ***');
   assert.ok(sent?.description?.startsWith('赤\n\t***\n\n'), JSON.stringify(sent?.description));

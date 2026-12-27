@@ -85,7 +85,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.equal(scenario.reports()[1]!.assigneeId, String(requester.id));
   });
 
-  test('開いている PR がある課題でコミットせずに submit すると、PR が変わっていないことを報告する', async (t) => {
+  test('PR がある課題でコミットせずに submit すると、PR を増やさず、変更がなかったことを報告する', async (t) => {
     const scenario = await setUp(t);
     const target = scenario.assignedIssue('submit');
     const branch = `feature/${target.issueKey}`;
@@ -94,31 +94,6 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.equal(scenario.pullRequestPosts().length, 1, await scenario.context());
     const first = await git(scenario.remote, 'rev-parse', branch);
 
-    target.description = '筋書き: noCommit';
-    target.assignee = scenario.ai;
-    await scenario.finished(target, 2);
-    await scenario.assertNothingLeft();
-
-    assert.equal(await git(scenario.remote, 'rev-parse', branch), first);
-    assert.equal(scenario.pullRequestPosts().length, 1);
-    const url = `${scenario.backlog.url}/git/PROJ/website/pullRequests/${scenario.backlog.pullRequests[0]!.number}`;
-    assert.equal(
-      scenario.reports()[1]!.comment,
-      `今回の作業で変更したファイルはありません。\n${url}\n\n作業しました。`,
-    );
-    assert.equal(scenario.reports()[1]!.assigneeId, String(requester.id));
-  });
-
-  test('閉じた PR しかない課題でコミットせずに submit すると、PR を増やさず、変更がなかったことを報告する', async (t) => {
-    const scenario = await setUp(t);
-    const target = scenario.assignedIssue('submit');
-    const branch = `feature/${target.issueKey}`;
-    scenario.startDaemon();
-    await scenario.finished(target);
-    assert.equal(scenario.pullRequestPosts().length, 1, await scenario.context());
-    const first = await git(scenario.remote, 'rev-parse', branch);
-
-    scenario.backlog.pullRequests[0]!.status = { id: 2, name: 'Closed' };
     target.description = '筋書き: noCommit';
     target.assignee = scenario.ai;
     await scenario.finished(target, 2);

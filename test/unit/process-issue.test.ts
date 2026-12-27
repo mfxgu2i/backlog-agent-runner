@@ -32,7 +32,7 @@ function fakeSteps(overrides: Partial<Steps> = {}): Steps & { calls: string[]; r
     prepare: async () => origin,
     runAgent: async () => ({ accepted: submit, exitCode: 0, timedOut: false, cancelled: false }),
     importCommits: async () => ({ commit: 'c', hasNewCommits: true }),
-    hasOnlyClosedPullRequests: async () => false,
+    hasPullRequest: async () => false,
     verify: async () => ({ kind: 'passed', command: 'npm test' }),
     isCancelled: async () => false,
     push: async () => {},
@@ -65,26 +65,6 @@ test('段階を順に進めて、始まりをログに書き、PR を報告す�
   }]);
 });
 
-for (const [name, commit, isUnchanged, change] of [
-  ['コミットが増えたか', 'c', false, 'updated'],
-  ['コミットが増えていないか', origin.startCommit, true, 'unchanged'],
-] as const) {
-  test(`${name}を PR の段階に伝え、その結果を報告する`, async () => {
-    const given: unknown[] = [];
-    const steps = fakeSteps({
-      importCommits: async () => ({ commit, hasNewCommits: true }),
-      openPullRequest: async (...args) => {
-        given.push(args.at(-1));
-        return { url: 'url', change };
-      },
-    });
-    await processIssue(request, steps, limits, running);
-    assert.deepEqual(given, [{ isUnchanged }]);
-    const [outcome] = steps.reported;
-    assert.equal(outcome?.kind === 'pullRequest' && outcome.change, change);
-  });
-}
-
 test('作業中に取り消されたら、取り込まずに報告する', async () => {
   const steps = fakeSteps({ runAgent: async () => ({ accepted: undefined, exitCode: undefined, timedOut: false, cancelled: true }) });
   await processIssue(request, steps, limits, running);
@@ -115,31 +95,31 @@ test('新しいコミットがなければ、検証も push もしない', async
 
 const unchangedImport = async () => ({ commit: origin.startCommit, hasNewCommits: true });
 
-test('今回の作業でコミットが増えず、閉じた PR しかなければ、検証も push もせずに、変更がなかったことを報告する', async () => {
-  const steps = fakeSteps({ importCommits: unchangedImport, hasOnlyClosedPullRequests: async () => true });
+test('今回の作業でコミットが増えず、PR がすでにあれば、検証も push もせずに、変更がなかったことを報告する', async () => {
+  const steps = fakeSteps({ importCommits: unchangedImport, hasPullRequest: async () => true });
   await processIssue(request, steps, limits, running);
-  assert.deepEqual(steps.calls, ['prepare', 'runAgent', 'importCommits', 'hasOnlyClosedPullRequests', 'report', 'discard']);
+  assert.deepEqual(steps.calls, ['prepare', 'runAgent', 'importCommits', 'hasPullRequest', 'report', 'discard']);
   assert.deepEqual(steps.reported, [{ kind: 'noChange', report: '報告', openItems: ['確認'] }]);
 });
 
-test('今回の作業でコミットが増えていなくても、閉じた PR だけでなければ、push と PR の作成に進む', async () => {
+test('今回の作業でコミットが増えていなくても、PR が1つもなければ、push と PR の作成に進む', async () => {
   const steps = fakeSteps({ importCommits: unchangedImport });
   await processIssue(request, steps, limits, running);
   assert.deepEqual(steps.calls, [
-    'prepare', 'runAgent', 'importCommits', 'hasOnlyClosedPullRequests', 'verify', 'isCancelled', 'push', 'openPullRequest', 'report', 'discard',
+    'prepare', 'runAgent', 'importCommits', 'hasPullRequest', 'verify', 'isCancelled', 'push', 'openPullRequest', 'report', 'discard',
   ]);
 });
 
-test('今回の作業でコミットが増えていれば、閉じた PR しかなくても、PR を作る', async () => {
-  const steps = fakeSteps({ hasOnlyClosedPullRequests: async () => true });
+test('今回の作業でコミットが増えていれば、PR がすでにあっても、PR の作成か更新に進む', async () => {
+  const steps = fakeSteps({ hasPullRequest: async () => true });
   await processIssue(request, steps, limits, running);
-  assert.ok(!steps.calls.includes('hasOnlyClosedPullRequests'));
+  assert.ok(!steps.calls.includes('hasPullRequest'));
   assert.equal(steps.reported[0]?.kind === 'pullRequest' && steps.reported[0].change, 'created');
 });
 
 test('PR の確認の例外を、失敗として報告する', async () => {
   const steps = fakeSteps({
-    importCommits: unchangedImport, hasOnlyClosedPullRequests: async () => { throw new Error('原因'); },
+    importCommits: unchangedImport, hasPullRequest: async () => { throw new Error('原因'); },
   });
   await processIssue(request, steps, limits, running);
   assert.deepEqual(steps.reported, [{ kind: 'failure', stage: 'PR の確認', reason: '原因', isExplained: false }]);

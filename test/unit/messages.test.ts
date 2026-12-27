@@ -17,14 +17,13 @@ test('着手したことを伝える', () => {
 for (const [change, headline] of [
   ['created', 'PR を作成しました。'],
   ['updated', 'PR を更新しました。'],
-  ['unchanged', '今回の作業で変更したファイルはありません。'],
 ] as const) {
   test(`PR が ${change} なら、1行目に「${headline}」と書き、URL と報告を続ける`, () => {
     assert.equal(commentFor({ ...pullRequest, change }, 'markdown'), `${headline}\n${url}\n\n報告`);
   });
 }
 
-test('PR がなく、変更もなければ、そのことと報告を伝える', () => {
+test('変更がなければ、そのことと報告を伝える', () => {
   assert.equal(
     commentFor({ kind: 'noChange', report: '報告', openItems: [] }, 'markdown'),
     '今回の作業で変更したファイルはありません。\n\n報告',
