@@ -1,15 +1,5 @@
 import { z } from 'zod';
 
-export type StartRequest = { tool: 'start'; arguments: Record<string, never> };
-export type SubmitRequest = {
-  tool: 'submit';
-  arguments: { title: string; description: string; report: string; openItems: string[] };
-};
-export type AskRequest = { tool: 'ask'; arguments: { question: string } };
-export type ResultRequest = SubmitRequest | AskRequest;
-export type AgentRequest = StartRequest | ResultRequest;
-export type AgentResponse = { accepted: boolean; message: string };
-
 const text = z.string().regex(/\S/, '空白以外の文字を含めてください');
 
 const submitShape = {
@@ -33,11 +23,16 @@ const askShape = {
   question: text.max(10_000).describe('依頼者への質問。何が分からず、何を決めてほしいのかを書く。'),
 };
 
-export const requestSchema: z.ZodType<AgentRequest> = z.discriminatedUnion('tool', [
+export const requestSchema = z.discriminatedUnion('tool', [
   z.strictObject({ tool: z.literal('start'), arguments: z.strictObject({}) }),
   z.strictObject({ tool: z.literal('submit'), arguments: z.strictObject(submitShape) }),
   z.strictObject({ tool: z.literal('ask'), arguments: z.strictObject(askShape) }),
 ]);
+
+export type AgentRequest = z.infer<typeof requestSchema>;
+export type SubmitRequest = Extract<AgentRequest, { tool: 'submit' }>;
+export type ResultRequest = Exclude<AgentRequest, { tool: 'start' }>;
+export type AgentResponse = { accepted: boolean; message: string };
 
 export const tools: Record<AgentRequest['tool'], { description: string; inputSchema: z.ZodRawShape }> = {
   start: {
