@@ -15,6 +15,14 @@ export const INTERRUPTED_COMMENT = [
   'もう一度頼むときは、担当者をエージェント用アカウントに戻してください。',
 ].join('\n');
 
+const CANCELLED_COMMENT = [
+  '担当者が変わったか課題が完了したので、作業を止めました。変更は push していません。',
+  'もう一度頼むときは、課題を完了以外の状態にして、担当者をエージェント用アカウントに戻してください。',
+].join('\n');
+
+export const lateCommentsNotice = (count: number) =>
+  `作業を始めたあとに付いたコメント（${count}件）は、今回の作業に反映していません。反映が必要なら、担当者をエージェント用アカウントに戻してください。`;
+
 export const INTERRUPTED_WITHOUT_REQUESTER_COMMENT =
   `${INTERRUPTED_COMMENT}\n\n担当者を戻す相手が分からないので、担当者を外しました。`;
 
@@ -47,6 +55,8 @@ export function commentFor(outcome: Outcome): string {
     }
     case 'question':
       return `確認したいことがあります。コメントで答えて、担当者をエージェント用アカウントに戻してください。\n\n${outcome.question}`;
+    case 'cancelled':
+      return CANCELLED_COMMENT;
     case 'interrupted':
       return INTERRUPTED_COMMENT;
     case 'failure': {

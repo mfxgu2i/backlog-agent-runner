@@ -25,6 +25,7 @@ const OPEN_PULL_REQUEST_STATUS = 1;
 const UNSUPPORTED_CHARACTERS = /[\u{10000}-\u{10ffff}]/gu;
 
 export const isClosed = (issue: Issue) => issue.status.id === CLOSED_ISSUE_STATUS;
+export const isRequested = (issue: Issue, ai: User) => issue.assignee?.id === ai.id && !isClosed(issue);
 export const isOpen = (pullRequest: PullRequest) => pullRequest.status.id === OPEN_PULL_REQUEST_STATUS;
 
 const repositoryPath = ({ key, repository }: ProjectConfig) => `/api/v2/projects/${key}/git/repositories/${repository}`;
@@ -102,6 +103,10 @@ export class BacklogClient {
     await this.#send('PATCH', `/api/v2/issues/${issueKey}`, {
       form: { comment, statusId: String(IN_PROGRESS_ISSUE_STATUS) },
     });
+  }
+
+  async comment(issueKey: string, content: string): Promise<void> {
+    await this.#send('POST', `/api/v2/issues/${issueKey}/comments`, { form: { content } });
   }
 
   async commentAndAssign(issueKey: string, comment: string, assigneeId: number | null): Promise<void> {

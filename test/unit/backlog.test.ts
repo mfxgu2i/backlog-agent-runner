@@ -78,6 +78,15 @@ test('コメントを付けて、状態を処理中にする', async () => {
   assert.equal(backlog.issues[0]?.status.id, 2);
 });
 
+test('課題にコメントだけを付ける', async () => {
+  backlog.issues = [issue({ issueKey: 'PROJ-1' })];
+  await client.comment('PROJ-1', '報告 & 記号');
+  const { method, path, body } = backlog.requests.at(-1)!;
+  assert.deepEqual({ method, path, body }, {
+    method: 'POST', path: '/api/v2/issues/PROJ-1/comments', body: { content: '報告 & 記号' },
+  });
+});
+
 test('担当者が null なら、空文字を送って外す', async () => {
   backlog.issues = [issue({ issueKey: 'PROJ-1' })];
   await client.commentAndAssign('PROJ-1', '報告', null);

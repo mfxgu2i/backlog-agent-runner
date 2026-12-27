@@ -269,6 +269,23 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     await scenario.assertNothingLeft();
   });
 
+  test('作業中に担当者を変えると、コンテナを消し、担当者を変えずに、止めたことを報告する', async (t) => {
+    const scenario = await setUp(t);
+    const target = scenario.assignedIssue('endless');
+    const alice = { id: 30, name: 'alice' };
+    scenario.startDaemon();
+    await scenario.until('作業が始まる', async () => (await scenario.logs()).includes('終わらない作業を始めます'));
+
+    target.assignee = alice;
+    await scenario.finished(target);
+
+    await scenario.assertNothingLeft();
+    assert.deepEqual(scenario.backlog.updates.map(({ assigneeId }) => assigneeId), [undefined, undefined]);
+    assert.match(scenario.backlog.updates[1]!.comment!, /^担当者が変わったか課題が完了したので、作業を止めました。/);
+    assert.deepEqual(target.assignee, alice);
+    await assertNoPullRequest(scenario);
+  });
+
   test('作業中に強制終了したあとに起動すると、作業せずに報告し、担当者が依頼者に戻る', async (t) => {
     const scenario = await setUp(t);
     const target = scenario.assignedIssue('endless');

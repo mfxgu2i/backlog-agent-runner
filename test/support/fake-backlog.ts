@@ -130,6 +130,13 @@ export class FakeBacklog {
       }
       return send(response, 200, target);
     }
+    if ((match = /^POST \/issues\/([^/]+)\/comments$/.exec(route))) {
+      if (!this.issues.some((each) => each.issueKey === match?.[1])) {
+        return send(response, 404, { errors: [{ message: '課題がありません' }] });
+      }
+      this.updates.push({ comment: body.content! });
+      return send(response, 201, {});
+    }
     const commentsPage = <T extends Comment>(comments: T[]) => {
       const minId = Number(params.get('minId') ?? 0);
       const direction = params.get('order') === 'asc' ? 1 : -1;

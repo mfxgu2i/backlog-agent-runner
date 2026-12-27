@@ -2,16 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isOpen, type BacklogClient, type User } from './backlog.ts';
+import { isOpen, isRequested, type BacklogClient, type User } from './backlog.ts';
 import { bundleCommits } from './bundle.ts';
 import type { Config } from './config.ts';
 import { runContainer, type ContainerOptions, type ContainerResult } from './container.ts';
+import { messageOf } from './error-message.ts';
 import type { Git } from './git.ts';
 import { RequestInbox } from './inbox.ts';
 import { attachmentFileName, writeMaterials } from './materials.ts';
-import { commentFor, pullRequestDescription, START_COMMENT } from './messages.ts';
+import { commentFor, lateCommentsNotice, pullRequestDescription, START_COMMENT } from './messages.ts';
 import { stripControlCharacters } from './output-text.ts';
-import type { IssueRequest, Steps, Workspace } from './process-issue.ts';
+import type { IssueRequest, Outcome, Steps, Workspace } from './process-issue.ts';
 import { writePullRequests } from './pull-requests.ts';
 import { removeTree } from './remove-tree.ts';
 import { RequestLog } from './request-log.ts';
@@ -21,23 +22,31 @@ import { verify } from './verify.ts';
 
 const SCAN_INTERVAL_MS = 1000;
 const MINUTE_MS = 60_000;
+const KINDS_WITH_AGENT_REPLY: Outcome['kind'][] = ['pullRequest', 'noChange', 'question'];
 
 const timestamp = () => new Date().toISOString().replace(/[-:.]/g, '');
 
-async function runUntilAccepted(inbox: RequestInbox, options: ContainerOptions): Promise<ContainerResult> {
+async function runUntilAccepted(
+  inbox: RequestInbox, options: ContainerOptions, watch: { isCancelled(): Promise<boolean>; intervalMs: number },
+): Promise<ContainerResult & { cancelled: boolean }> {
   const stop = new AbortController();
   const running = runContainer(options, stop.signal);
+  let cancelled = false;
+  let nextCheck = Date.now() + watch.intervalMs;
   try {
     let hasEnded = false;
-    while (!hasEnded && !inbox.accepted) {
+    while (!hasEnded && !inbox.accepted && !cancelled) {
       hasEnded = await Promise.race([running.then(() => true), sleep(SCAN_INTERVAL_MS, false)]);
       await inbox.scan();
+      if (hasEnded || inbox.accepted || Date.now() < nextCheck) continue;
+      cancelled = await watch.isCancelled();
+      nextCheck = Date.now() + watch.intervalMs;
     }
   } finally {
     stop.abort();
     await running;
   }
-  return running;
+  return { ...await running, cancelled };
 }
 
 export function createSteps({ client, git, config, images, ai, llmApiKey, label }: {
@@ -48,6 +57,14 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
 
   const containerFor = (purpose: string, { project }: IssueRequest, { log }: Workspace) =>
     ({ name: `backlog-agent-${purpose}-${randomUUID()}`, label, image: images.get(project.key)!, log });
+
+  const isCancelled = async ({ issue }: IssueRequest) => !isRequested(await client.getIssue(issue.issueKey), ai);
+
+  async function countLateComments({ issue, comments }: IssueRequest): Promise<number> {
+    const known = new Set(comments.map(({ id }) => id));
+    const current = await client.getIssueComments(issue.issueKey);
+    return current.filter(({ id, content, createdUser }) => content && createdUser?.id !== ai.id && !known.has(id)).length;
+  }
 
   return {
     createWorkspace({ issue }) {
@@ -95,7 +112,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
           ...containerFor('check', request, workspace), repository: workspace.repo, branch: workspace.branch,
         });
       });
-      const { exitCode, timedOut } = await runUntilAccepted(inbox, {
+      const { exitCode, timedOut, cancelled } = await runUntilAccepted(inbox, {
         ...containerFor('work', request, workspace),
         command: ['run-agent'],
         mounts: [
@@ -114,8 +131,14 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         },
         network: 'bridge',
         timeoutMs: config.limits.workMinutes * MINUTE_MS,
+      }, {
+        intervalMs: config.pollSeconds * 1000,
+        isCancelled: () => isCancelled(request).catch((error: unknown) => {
+          workspace.log.line(`課題を取得できませんでした: ${messageOf(error)}`);
+          return false;
+        }),
       });
-      return { accepted: inbox.accepted, exitCode, timedOut };
+      return { accepted: inbox.accepted, exitCode, timedOut, cancelled };
     },
 
     async importCommits(request, workspace, { repositoryUrl, startCommit }) {
@@ -153,6 +176,8 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       });
     },
 
+    isCancelled,
+
     push(workspace) {
       return git.push({ bareDirectory: workspace.bare, branch: workspace.branch });
     },
@@ -175,11 +200,16 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       return { url, change: 'updated' };
     },
 
-    async report({ issue, requester }, { log }, outcome) {
+    async report(request, { log }, outcome) {
+      const { issue, requester } = request;
       const hidden = outcome.kind === 'failure' ? { ...outcome, reason: clean(outcome.reason) } : outcome;
-      const comment = clean(commentFor(hidden));
-      log.line(hidden.kind === 'failure' ? `結果: ${hidden.stage}で失敗しました\n${hidden.reason}` : `結果: ${comment}`);
-      await client.commentAndAssign(issue.issueKey, comment, requester.id);
+      const result = clean(commentFor(hidden));
+      log.line(hidden.kind === 'failure' ? `結果: ${hidden.stage}で失敗しました\n${hidden.reason}` : `結果: ${result}`);
+      const lateComments = KINDS_WITH_AGENT_REPLY.includes(outcome.kind) ? await countLateComments(request) : 0;
+      const comment = lateComments > 0 ? `${result}\n\n${lateCommentsNotice(lateComments)}` : result;
+      const { assignee } = await client.getIssue(issue.issueKey);
+      if (assignee?.id === ai.id) await client.commentAndAssign(issue.issueKey, comment, requester.id);
+      else await client.comment(issue.issueKey, comment);
     },
 
     discard(workspace) {

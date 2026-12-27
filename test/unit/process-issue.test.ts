@@ -35,10 +35,11 @@ function fakeSteps(overrides: Partial<Steps> = {}): Steps & { calls: string[]; r
     createWorkspace: () => workspace,
     announceStart: async () => {},
     prepare: async () => origin,
-    runAgent: async () => ({ accepted: submit, exitCode: 0, timedOut: false }),
+    runAgent: async () => ({ accepted: submit, exitCode: 0, timedOut: false, cancelled: false }),
     importCommits: async () => ({ commit: 'c', hasNewCommits: true }),
     hasOnlyClosedPullRequests: async () => false,
     verify: async () => ({ kind: 'passed', command: 'npm test' }),
+    isCancelled: async () => false,
     push: async () => {},
     openPullRequest: async () => ({ url: 'url', change: 'created' }),
     report: async () => {},
@@ -62,7 +63,7 @@ function failureReason(steps: { reported: Outcome[] }): string {
 test('段階を順に進めて、始まりをログに書き、PR を報告する', async () => {
   const steps = fakeSteps();
   await processIssue(request, steps, limits, running);
-  assert.deepEqual(steps.calls, ['announceStart', 'prepare', 'runAgent', 'importCommits', 'verify', 'push', 'openPullRequest', 'report', 'discard']);
+  assert.deepEqual(steps.calls, ['announceStart', 'prepare', 'runAgent', 'importCommits', 'verify', 'isCancelled', 'push', 'openPullRequest', 'report', 'discard']);
   assert.deepEqual(logged, ['準備', '作業', '取り込み', '検証', 'push', 'PR の作成か更新'].map((stage) => `${stage}: 開始`));
   assert.deepEqual(steps.reported, [{
     kind: 'pullRequest', url: 'url', change: 'created', report: '報告',
@@ -89,8 +90,22 @@ for (const [name, commit, isUnchanged, change] of [
   });
 }
 
+test('作業中に取り消されたら、取り込まずに報告する', async () => {
+  const steps = fakeSteps({ runAgent: async () => ({ accepted: undefined, exitCode: undefined, timedOut: false, cancelled: true }) });
+  await processIssue(request, steps, limits, running);
+  assert.deepEqual(steps.calls, ['announceStart', 'prepare', 'runAgent', 'report', 'discard']);
+  assert.deepEqual(steps.reported, [{ kind: 'cancelled' }]);
+});
+
+test('検証のあとに取り消されていたら、push せずに報告する', async () => {
+  const steps = fakeSteps({ isCancelled: async () => true });
+  await processIssue(request, steps, limits, running);
+  assert.deepEqual(steps.calls.slice(-4), ['verify', 'isCancelled', 'report', 'discard']);
+  assert.deepEqual(steps.reported, [{ kind: 'cancelled' }]);
+});
+
 test('質問なら、取り込まずに報告する', async () => {
-  const steps = fakeSteps({ runAgent: async () => ({ accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: 0, timedOut: false }) });
+  const steps = fakeSteps({ runAgent: async () => ({ accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: 0, timedOut: false, cancelled: false }) });
   await processIssue(request, steps, limits, running);
   assert.deepEqual(steps.calls, ['announceStart', 'prepare', 'runAgent', 'report', 'discard']);
   assert.deepEqual(steps.reported, [{ kind: 'question', question: '質問' }]);
@@ -116,7 +131,7 @@ test('今回の作業でコミットが増えていなくても、閉じた PR �
   const steps = fakeSteps({ importCommits: unchangedImport });
   await processIssue(request, steps, limits, running);
   assert.deepEqual(steps.calls, [
-    'announceStart', 'prepare', 'runAgent', 'importCommits', 'hasOnlyClosedPullRequests', 'verify', 'push', 'openPullRequest', 'report', 'discard',
+    'announceStart', 'prepare', 'runAgent', 'importCommits', 'hasOnlyClosedPullRequests', 'verify', 'isCancelled', 'push', 'openPullRequest', 'report', 'discard',
   ]);
 });
 
@@ -150,7 +165,7 @@ test('検証が時間切れなら、理由に書く', async () => {
 });
 
 test('受け付けた要求があれば、時間切れでも結果として扱う', async () => {
-  const steps = fakeSteps({ runAgent: async () => ({ accepted: submit, exitCode: 137, timedOut: true }) });
+  const steps = fakeSteps({ runAgent: async () => ({ accepted: submit, exitCode: 137, timedOut: true, cancelled: false }) });
   await processIssue(request, steps, limits, running);
   assert.equal(steps.reported[0]?.kind, 'pullRequest');
 });
@@ -162,7 +177,7 @@ for (const [ending, pattern] of [
   [{ exitCode: 1, timedOut: false }, /終了コード1/],
 ] as const) {
   test(`要求がなければ理由を付けて失敗とする: ${pattern}`, async () => {
-    const steps = fakeSteps({ runAgent: async () => ({ accepted: undefined, ...ending }) });
+    const steps = fakeSteps({ runAgent: async () => ({ accepted: undefined, cancelled: false, ...ending }) });
     await processIssue(request, steps, limits, running);
     assert.match(failureReason(steps), pattern);
   });
@@ -170,7 +185,7 @@ for (const [ending, pattern] of [
 
 for (const [step, stage] of [
   ['announceStart', '準備'], ['prepare', '準備'], ['runAgent', '作業'], ['importCommits', '取り込み'],
-  ['verify', '検証'], ['push', 'push'], ['openPullRequest', 'PR の作成か更新'],
+  ['verify', '検証'], ['isCancelled', 'push'], ['push', 'push'], ['openPullRequest', 'PR の作成か更新'],
 ] as const) {
   test(`${step} の例外を、${stage}の失敗として報告する`, async () => {
     const steps = fakeSteps({ [step]: async () => { throw new Error('原因'); } });
@@ -229,9 +244,9 @@ test('コンテナを消せず、報告もできなければ、報告の例外�
 });
 
 for (const [name, step, act] of [
-  ['成功しても', 'runAgent', async () => ({ accepted: submit, exitCode: 0, timedOut: false })],
+  ['成功しても', 'runAgent', async () => ({ accepted: submit, exitCode: 0, timedOut: false, cancelled: false })],
   ['失敗しても', 'push', async () => { throw new Error('止められた'); }],
-  ['要求が出ないまま終わっても', 'runAgent', async () => ({ accepted: undefined, exitCode: 137, timedOut: false })],
+  ['要求が出ないまま終わっても', 'runAgent', async () => ({ accepted: undefined, exitCode: 137, timedOut: false, cancelled: false })],
 ] as const) {
   test(`止める合図を受けた段階が${name}、先に進まず、途中で止まったことを報告して後片付けをする`, async () => {
     const stopping = new AbortController();

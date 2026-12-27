@@ -3,10 +3,11 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { BacklogClient } from '../../src/daemon/backlog.ts';
 import type { Config } from '../../src/daemon/config.ts';
 import { Git } from '../../src/daemon/git.ts';
-import { START_COMMENT } from '../../src/daemon/messages.ts';
+import { lateCommentsNotice, START_COMMENT } from '../../src/daemon/messages.ts';
 import { processIssue, type IssueRequest, type Steps } from '../../src/daemon/process-issue.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { createSteps } from '../../src/daemon/steps.ts';
@@ -140,7 +141,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
   assert.match(await readFile(join(workspace.materials, 'comments.md'), 'utf8'), /頼みます/);
 
   const run = await steps.runAgent(request, workspace);
-  assert.deepEqual(run, { accepted: { tool: 'submit', arguments: submitted }, exitCode: undefined, timedOut: false });
+  assert.deepEqual(run, { accepted: { tool: 'submit', arguments: submitted }, exitCode: undefined, timedOut: false, cancelled: false });
   const { args, env } = JSON.parse(await readFile(join(binDir, 'work-created.json'), 'utf8')) as {
     args: string[]; env: Record<string, string>;
   };
@@ -269,7 +270,7 @@ test('要求を受け付けたら、動き続けるコンテナを、時間切�
     setInterval(() => {}, 1000);
   `);
   const run = await steps.runAgent(request, workspace);
-  assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: undefined, timedOut: false });
+  assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: undefined, timedOut: false, cancelled: false });
   const [response] = await readdir(workspace.responses);
   assert.equal(JSON.parse(await readFile(join(workspace.responses, response ?? ''), 'utf8')).accepted, true);
 });
@@ -286,7 +287,7 @@ test('断った要求では、コンテナを止めない', { timeout: 20_000 },
     })();
   `);
   const run = await steps.runAgent(request, workspace);
-  assert.deepEqual(run, { accepted: undefined, exitCode: 3, timedOut: false });
+  assert.deepEqual(run, { accepted: undefined, exitCode: 3, timedOut: false, cancelled: false });
 });
 
 test('コミットし忘れた変更があれば submit を断り、コミットしたあとの submit を受け付ける', { timeout: 20_000 }, async () => {
@@ -320,7 +321,84 @@ test('コンテナが終わる直前の要求も受け付ける', async () => {
     process.exit(1);
   `);
   const run = await steps.runAgent(request, workspace);
-  assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: 1, timedOut: false });
+  assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: 1, timedOut: false, cancelled: false });
+});
+
+const alice = { id: 30, name: 'alice' };
+const reassign = () => (request.issue.assignee = alice);
+const close = () => (request.issue.status = { id: 4 });
+
+for (const [name, change] of [['担当者が変わったら', reassign], ['課題が完了したら', close]] as const) {
+  test(`作業中に${name}、時間切れを待たずにコンテナを止める`, { timeout: 20_000 }, async () => {
+    config.pollSeconds = 0.1;
+    const { workspace } = await prepare();
+    await useDocker('setInterval(() => {}, 1000);');
+    const running = steps.runAgent(request, workspace);
+    change();
+    assert.deepEqual(await running, { accepted: undefined, exitCode: undefined, timedOut: false, cancelled: true });
+    assert.equal(await steps.isCancelled(request), true);
+  });
+}
+
+test('作業中に課題を取得できなければ、ログに残して作業を続け、次の間隔で確かめ直す', { timeout: 20_000 }, async () => {
+  config.pollSeconds = 0.1;
+  const { workspace } = await prepare();
+  await useDocker('setInterval(() => {}, 1000);');
+  backlog.failNext(500, undefined, { method: 'GET', path: /\/issues\/PROJ-1$/ });
+  const running = steps.runAgent(request, workspace);
+  while (!(await readLog().catch(() => '')).includes('課題を取得できませんでした')) await sleep(50);
+  reassign();
+  assert.equal((await running).cancelled, true);
+  assert.match(await readLog(), /課題を取得できませんでした: GET \/api\/v2\/issues\/PROJ-1 が 500/);
+});
+
+test('担当者がエージェント用アカウントのままで、完了していなければ、取り消しとみなさない', async () => {
+  assert.equal(await steps.isCancelled(request), false);
+});
+
+test('作業中に担当者が変わっていれば、報告のコメントだけを付け、担当者を変えない', async () => {
+  reassign();
+  await steps.report(request, steps.createWorkspace(request), { kind: 'question', question: '質問' });
+  assert.equal(backlog.updates.length, 1);
+  assert.match(backlog.updates[0]?.comment ?? '', /質問$/);
+  assert.equal(backlog.updates[0]?.assigneeId, undefined);
+  assert.deepEqual(request.issue.assignee, alice);
+});
+
+test('課題が完了していても、担当者がエージェント用アカウントのままなら依頼者に戻す', async () => {
+  close();
+  await steps.report(request, steps.createWorkspace(request), { kind: 'cancelled' });
+  assert.equal(backlog.updates[0]?.assigneeId, '20');
+});
+
+for (const [name, outcome, notifies] of [
+  ['PR の報告', { kind: 'pullRequest', url: 'url', change: 'created', report: '報告' }, true],
+  ['変更なしの報告', { kind: 'noChange', hasClosedPullRequest: false, report: '報告' }, true],
+  ['質問', { kind: 'question', question: '質問' }, true],
+  ['失敗の報告', { kind: 'failure', stage: '作業', reason: '理由' }, false],
+  ['取り消しの報告', { kind: 'cancelled' }, false],
+  ['中断の報告', { kind: 'interrupted' }, false],
+] as const) {
+  test(`作業を始めたあとに付いたコメントを反映していないことを、${name}には${notifies ? '書く' : '書かない'}`, async () => {
+    backlog.comments = [
+      ...request.comments, comment({ content: START_COMMENT, createdUser: AI }),
+      comment({ content: '追加のお願い', createdUser: requester }), comment({ content: null, createdUser: requester }),
+    ];
+    await steps.report(request, steps.createWorkspace(request), outcome);
+    assert.equal(backlog.updates[0]?.comment?.endsWith(`\n\n${lateCommentsNotice(1)}`), notifies);
+  });
+}
+
+test('作業を始めたあとに付いたコメントがなければ、反映していないことを書かない', async () => {
+  backlog.comments = [...request.comments, comment({ content: START_COMMENT, createdUser: AI })];
+  await steps.report(request, steps.createWorkspace(request), { kind: 'question', question: '質問' });
+  assert.match(backlog.updates[0]?.comment ?? '', /質問$/);
+});
+
+test('コメントを取得できずに報告できなくても、結果はログに残す', async () => {
+  backlog.failNext(500, undefined, { method: 'GET', path: /\/comments$/ });
+  await assert.rejects(steps.report(request, steps.createWorkspace(request), { kind: 'question', question: '質問' }), /500/);
+  assert.match(await readLog(), /結果: [^]*質問/);
 });
 
 test('着手を知らせるコメントを付けて、状態を処理中にする', async () => {

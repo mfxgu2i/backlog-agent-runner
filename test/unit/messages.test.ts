@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commentFor, INTERRUPTED_COMMENT, NO_REQUESTER_COMMENT, pullRequestDescription } from '../../src/daemon/messages.ts';
+import {
+  commentFor, INTERRUPTED_COMMENT, lateCommentsNotice, NO_REQUESTER_COMMENT, pullRequestDescription,
+} from '../../src/daemon/messages.ts';
 
 const url = 'https://example.backlog.jp/git/PROJ/website/pullRequests/1';
 const passed = { kind: 'passed', command: 'npm test' } as const;
@@ -40,6 +42,20 @@ test('変更なし、質問、失敗を伝える', () => {
   assert.equal(
     commentFor({ kind: 'failure', stage: 'push', reason: '原因' }),
     'pushで失敗したので、作業を完了できませんでした。\n\n原因',
+  );
+});
+
+test('取り消されて止めたことを伝える', () => {
+  assert.equal(commentFor({ kind: 'cancelled' }), [
+    '担当者が変わったか課題が完了したので、作業を止めました。変更は push していません。',
+    'もう一度頼むときは、課題を完了以外の状態にして、担当者をエージェント用アカウントに戻してください。',
+  ].join('\n'));
+});
+
+test('作業を始めたあとに付いたコメントを反映していないことを伝える', () => {
+  assert.equal(
+    lateCommentsNotice(2),
+    '作業を始めたあとに付いたコメント（2件）は、今回の作業に反映していません。反映が必要なら、担当者をエージェント用アカウントに戻してください。',
   );
 });
 

@@ -18,9 +18,12 @@ export type Outcome =
   | { kind: 'pullRequest'; url: string; change: PullRequestChange; report: string }
   | { kind: 'noChange'; hasClosedPullRequest: boolean; report: string }
   | { kind: 'question'; question: string }
+  | { kind: 'cancelled' }
   | { kind: 'interrupted' }
   | { kind: 'failure'; stage: Stage; reason: string };
-type AgentRun = { accepted: AgentRequest | undefined; exitCode: number | undefined; timedOut: boolean };
+type AgentRun = {
+  accepted: AgentRequest | undefined; exitCode: number | undefined; timedOut: boolean; cancelled: boolean;
+};
 export type Steps = {
   createWorkspace(request: IssueRequest): Workspace;
   announceStart(request: IssueRequest): Promise<void>;
@@ -31,6 +34,7 @@ export type Steps = {
   ): Promise<{ commit: string; hasNewCommits: boolean }>;
   hasOnlyClosedPullRequests(request: IssueRequest, workspace: Workspace): Promise<boolean>;
   verify(request: IssueRequest, workspace: Workspace, commit: string): Promise<Verification>;
+  isCancelled(request: IssueRequest): Promise<boolean>;
   push(workspace: Workspace): Promise<void>;
   openPullRequest(
     request: IssueRequest, workspace: Workspace, submitted: SubmitRequest['arguments'], verification: Verification,
@@ -68,6 +72,7 @@ async function work(
 
   enter('作業');
   const run = await steps.runAgent(request, workspace);
+  if (run.cancelled) return { kind: 'cancelled' };
   if (!run.accepted) return { kind: 'failure', stage: '作業', reason: reasonWithoutRequest(run, limits) };
   if (run.accepted.tool === 'ask') return { kind: 'question', question: run.accepted.arguments.question };
   const submitted = run.accepted.arguments;
@@ -91,6 +96,7 @@ async function work(
   }
 
   enter('push');
+  if (await steps.isCancelled(request)) return { kind: 'cancelled' };
   await steps.push(workspace);
   enter('PR の作成か更新');
   const { url, change } = await steps.openPullRequest(request, workspace, submitted, verification, { isUnchanged });
