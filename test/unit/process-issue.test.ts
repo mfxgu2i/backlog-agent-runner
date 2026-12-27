@@ -9,7 +9,7 @@ import { issue, issueRequest } from '../support/fixtures.ts';
 
 const request = issueRequest({ issue: issue({ issueKey: 'PROJ-1' }) });
 const running = new AbortController().signal;
-const limits = { workMinutes: 60, verifyMinutes: 15, usd: 5 };
+const limits = { workMinutes: 60, verifyMinutes: 15, usd: 5, memoryGb: 6 };
 const workspace: Workspace = {
   directory: '/work', repo: '/work/repo', materials: '/work/materials', requests: '/work/requests',
   responses: '/work/responses', bundle: '/work/bundle', bare: '/work/bare', branch: 'feature/PROJ-1',

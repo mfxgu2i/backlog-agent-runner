@@ -126,6 +126,7 @@ limits:
   workMinutes: 60
   verifyMinutes: 15
   usd: 5
+  memoryGb: 6
 projects:
   SITE:
     repository: website

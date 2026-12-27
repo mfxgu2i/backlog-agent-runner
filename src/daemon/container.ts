@@ -4,6 +4,7 @@ import { docker, dockerEnvironment, killRunningCommands } from './docker.ts';
 import { messageOf } from './error-message.ts';
 import type { RequestLog } from './request-log.ts';
 
+const MAX_PROCESSES = 4096;
 const BEING_REMOVED = /^(.*removal of container \S+ is already in progress\n?)+$/;
 
 export class ContainerNotRemovedError extends Error {}
@@ -11,15 +12,17 @@ export class ContainerNotRemovedError extends Error {}
 export type ContainerOptions = {
   name: string; label: string; image: string; command: string[];
   mounts: { source: string; target: string; readOnly: boolean }[];
-  env: Record<string, string>; network: 'bridge' | 'none'; timeoutMs: number; log: RequestLog;
+  env: Record<string, string>; network: 'bridge' | 'none'; memoryGb: number;
+  timeoutMs: number; log: RequestLog;
 };
 export type ContainerResult = { exitCode: number | undefined; timedOut: boolean; outputTail: string };
 
-function createArguments({ name, label, image, command, mounts, env, network }: ContainerOptions): string[] {
+function createArguments({ name, label, image, command, mounts, env, network, memoryGb }: ContainerOptions): string[] {
   return [
     'create', '--init', '--pull', 'never', '--name', name, '--label', label, '--network', network,
     '--user', `${process.getuid!()}:${process.getgid!()}`,
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+    '--memory', `${memoryGb}g`, '--pids-limit', `${MAX_PROCESSES}`,
     ...mounts.flatMap(({ source, target, readOnly }) => [
       '--mount', `type=bind,source=${source},target=${target}${readOnly ? ',readonly' : ''}`,
     ]),

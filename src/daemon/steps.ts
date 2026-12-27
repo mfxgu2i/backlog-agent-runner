@@ -53,7 +53,10 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
   const clean = (text: string) => hideSecret(stripControlCharacters(text), llmApiKey);
 
   const containerFor = (purpose: string, { project }: IssueRequest, { log }: Workspace) =>
-    ({ name: `backlog-agent-${purpose}-${randomUUID()}`, label, image: images.get(project.key)!, log });
+    ({
+      name: `backlog-agent-${purpose}-${randomUUID()}`, label, image: images.get(project.key)!,
+      memoryGb: config.limits.memoryGb, log,
+    });
 
   const isCancelled = async ({ issue }: IssueRequest) => !isRequested(await client.getIssue(issue.issueKey), ai);
 

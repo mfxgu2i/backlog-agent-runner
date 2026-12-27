@@ -9,7 +9,7 @@ const without = (line: RegExp) => example.replace(line, '');
 test('設定の例を読める', () => {
   const config = parseConfig(example);
   assert.equal(config.pollSeconds, 60);
-  assert.deepEqual(config.limits, { workMinutes: 60, verifyMinutes: 15, usd: 5 });
+  assert.deepEqual(config.limits, { workMinutes: 60, verifyMinutes: 15, usd: 5, memoryGb: 6 });
   assert.equal(config.projects[0]?.key, 'PROJ');
   assert.equal(config.projects[0]?.targetBranch, 'staging');
 });
@@ -20,6 +20,11 @@ test('verify がなければ、項目の場所を示して失敗する', () => {
 
 test('知らない項目があれば失敗する', () => {
   assert.throws(() => parseConfig(example.replace('verify:', 'verfiy:')), /verfiy/);
+});
+
+test('memoryGb は省け、省けば6になる', () => {
+  assert.equal(parseConfig(example.replace('memoryGb: 6', 'memoryGb: 1.5')).limits.memoryGb, 1.5);
+  assert.equal(parseConfig(without(/^ +memoryGb:.*\n/m)).limits.memoryGb, 6);
 });
 
 test('dockerfile は省ける', () => {

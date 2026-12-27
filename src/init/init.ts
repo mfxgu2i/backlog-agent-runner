@@ -135,7 +135,7 @@ export async function init({ directory, prompter, logger, baseUrlOf = (host) => 
     backlog: { host },
     dataDir: join(directory, 'data'),
     pollSeconds: 60,
-    limits: { workMinutes: 60, verifyMinutes: 15, usd: 5 },
+    limits: { workMinutes: 60, verifyMinutes: 15, usd: 5, memoryGb: 6 },
     projects: { [projectKey]: { repository: repository.name, baseBranch, targetBranch, verify } },
   });
   await mkdir(directory, { recursive: true });

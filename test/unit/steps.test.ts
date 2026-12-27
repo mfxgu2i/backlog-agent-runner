@@ -103,7 +103,7 @@ beforeEach(async () => {
   };
   config = {
     backlog: { host: 'example.backlog.jp' }, dataDir, pollSeconds: 60,
-    limits: { workMinutes: 1, verifyMinutes: 1, usd: 5 }, projects: [project],
+    limits: { workMinutes: 1, verifyMinutes: 1, usd: 5, memoryGb: 6 }, projects: [project],
   };
   steps = createSteps({
     client: new BacklogClient({ baseUrl: backlog.url, apiKey: FakeBacklog.API_KEY }),

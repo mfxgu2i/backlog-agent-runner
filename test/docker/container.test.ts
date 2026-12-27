@@ -26,7 +26,7 @@ function prepare(script: string, overrides: Partial<ContainerOptions> = {}) {
   const name = uniqueName();
   const path = join(directory, `${name}.log`);
   const options: ContainerOptions = {
-    name, label: name, image: testImage, command: ['sh', '-c', script], mounts: [], env: {}, network: 'none',
+    name, label: name, image: testImage, command: ['sh', '-c', script], mounts: [], env: {}, network: 'none', memoryGb: 1,
     timeoutMs: 60_000, log: new RequestLog(path, 'sk-test-0123456789'), ...overrides,
   };
   return { options, logged: () => readFile(path, 'utf8') };
@@ -64,6 +64,11 @@ describe('コンテナの実行', { concurrency: true, timeout: 120_000 }, () =>
     assert.match(logged, new RegExp(`^${process.getuid?.()}\n${process.getgid?.()}\n`));
     assert.match(logged, /CapEff:\s+0+$/m);
     assert.match(logged, /NoNewPrivs:\s+1/);
+  });
+
+  test('メモリとプロセスの数に、上限を付ける', async () => {
+    const { logged } = await run('cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/pids.max', { memoryGb: 0.5 });
+    assert.equal(logged, `${512 * 1024 ** 2}\n4096\n`);
   });
 
   test('タイムゾーンを、常駐プロセスと同じにする', async () => {

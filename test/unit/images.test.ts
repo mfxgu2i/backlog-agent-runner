@@ -35,7 +35,7 @@ afterEach(async () => {
 
 const configWith = (...projects: Config['projects']): Config => ({
   backlog: { host: 'example.backlog.jp' }, dataDir: join(root, 'data'), pollSeconds: 60,
-  limits: { workMinutes: 60, verifyMinutes: 15, usd: 5 }, projects,
+  limits: { workMinutes: 60, verifyMinutes: 15, usd: 5, memoryGb: 6 }, projects,
 });
 const withDockerfile = (dockerfile: string) => configWith({ ...project, dockerfile });
 

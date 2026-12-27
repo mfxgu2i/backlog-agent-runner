@@ -34,7 +34,7 @@ async function createFixture() {
       const name = `bundle-test-${randomUUID()}`;
       try {
         return await bundleOrFindProblem({
-          name, label: name, image: testImage, log: new RequestLog(join(directory, 'log'), 'sk-test-0123456789'),
+          name, label: name, image: testImage, memoryGb: 1, log: new RequestLog(join(directory, 'log'), 'sk-test-0123456789'),
           repository, branch, outputDirectory,
         });
       } finally {

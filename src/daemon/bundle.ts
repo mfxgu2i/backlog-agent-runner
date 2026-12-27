@@ -11,7 +11,7 @@ const CHANGE = /^[ MTADRCU?]{2} /;
 // エージェントが書き換えられる .git を、常駐マシンの Git で読むと、細工された設定やリンクに従ってしまう
 export async function bundleOrFindProblem({ repository, branch, outputDirectory, ...container }: {
   repository: string; branch: string; outputDirectory: string;
-} & Pick<ContainerOptions, 'name' | 'label' | 'image' | 'log'>): Promise<string | undefined> {
+} & Pick<ContainerOptions, 'name' | 'label' | 'image' | 'memoryGb' | 'log'>): Promise<string | undefined> {
   const { exitCode, timedOut, outputTail } = await runContainer({
     ...container,
     command: ['sh', '-c', SCRIPT],

@@ -22,7 +22,7 @@ test('FROM backlog-agent-runner-base と書いた Dockerfile が、いまの版�
     directory,
     config: {
       backlog: { host: 'example.backlog.jp' }, dataDir: join(directory, 'data'), pollSeconds: 60,
-      limits: { workMinutes: 60, verifyMinutes: 15, usd: 5 },
+      limits: { workMinutes: 60, verifyMinutes: 15, usd: 5, memoryGb: 6 },
       projects: [{ ...project, key: 'IMAGES_TEST', dockerfile: 'site/Dockerfile' }],
     },
   });

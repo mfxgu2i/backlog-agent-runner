@@ -6,6 +6,7 @@ import { verify } from '../../src/daemon/verify.ts';
 test('none ならコンテナを動かさない', async () => {
   assert.deepEqual(await verify({
     command: 'none', image: 'no-such-image:latest', bareDirectory: '/nonexistent', commit: '0'.repeat(40),
-    name: 'verify-unit-test', label: 'verify-unit-test', timeoutMs: 1000, log: new RequestLog('/nonexistent/log', 'sk-test'),
+    name: 'verify-unit-test', label: 'verify-unit-test', memoryGb: 1, timeoutMs: 1000,
+    log: new RequestLog('/nonexistent/log', 'sk-test'),
   }), { kind: 'skipped' });
 });

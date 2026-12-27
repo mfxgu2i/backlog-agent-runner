@@ -30,7 +30,7 @@ describe('検証', { concurrency: true, timeout: 120_000 }, () => {
     const name = `verify-test-${randomUUID()}`;
     const path = join(root, `${name}.log`);
     const result = await verify({
-      command, image: testImage, bareDirectory, commit, name, label: name, timeoutMs: 60_000,
+      command, image: testImage, bareDirectory, commit, name, label: name, memoryGb: 1, timeoutMs: 60_000,
       log: new RequestLog(path, 'sk-test-0123456789'), ...overrides,
     });
     assert.equal(await containerExists(name), false);

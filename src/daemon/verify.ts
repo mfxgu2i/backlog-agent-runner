@@ -12,7 +12,7 @@ export type Verification =
 
 export async function verify({ command, bareDirectory, commit, ...container }: {
   command: string; bareDirectory: string; commit: string;
-} & Pick<ContainerOptions, 'name' | 'label' | 'image' | 'timeoutMs' | 'log'>): Promise<Verification> {
+} & Pick<ContainerOptions, 'name' | 'label' | 'image' | 'memoryGb' | 'timeoutMs' | 'log'>): Promise<Verification> {
   if (command === NO_VERIFICATION) return { kind: 'skipped' };
   const { exitCode, timedOut, outputTail } = await runContainer({
     ...container,
