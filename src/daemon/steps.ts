@@ -9,7 +9,7 @@ import { runContainer, type ContainerOptions, type ContainerResult } from './con
 import { messageOf } from './error-message.ts';
 import type { Git } from './git.ts';
 import { RequestInbox } from './inbox.ts';
-import { attachmentFileName, writeMaterials } from './materials.ts';
+import { writeMaterials } from './materials.ts';
 import { commentFor, lateCommentsNotice, pullRequestDescription, START_COMMENT } from './messages.ts';
 import { stripControlCharacters } from './output-text.ts';
 import type { IssueRequest, Outcome, Steps, Workspace } from './process-issue.ts';
@@ -89,12 +89,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         url: repositoryUrl, directory: repo, branch,
         baseBranch: project.baseBranch, targetBranch: project.targetBranch,
       });
-      const attachments: { fileName: string; content: Uint8Array }[] = [];
-      for (const attachment of issue.attachments) {
-        const content = await client.downloadAttachment(issue.issueKey, attachment.id);
-        attachments.push({ fileName: attachmentFileName(attachment), content });
-      }
-      await writeMaterials(materials, { request, ai, attachments });
+      await writeMaterials(materials, { request, ai, client });
       await writePullRequests(materials, { client, project, issueId: issue.id, branch });
       return { repositoryUrl, startCommit };
     },

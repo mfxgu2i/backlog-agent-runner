@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import type { Comment, TextFormat, User } from './backlog.ts';
+import type { BacklogClient, Comment, TextFormat, User } from './backlog.ts';
 import type { IssueRequest } from './process-issue.ts';
 
 const MAX_FILE_NAME_BYTES = 255;
@@ -40,8 +40,8 @@ const requestText = ({ requester, requestedAt, textFormat }: IssueRequest, ai: U
   '',
 ].join('\n');
 
-export async function writeMaterials(directory: string, { request, ai, attachments }: {
-  request: IssueRequest; ai: User; attachments: { fileName: string; content: Uint8Array }[];
+export async function writeMaterials(directory: string, { request, ai, client }: {
+  request: IssueRequest; ai: User; client: BacklogClient;
 }): Promise<void> {
   const { issue, comments } = request;
   await writeFile(join(directory, 'request.md'), requestText(request, ai));
@@ -49,7 +49,8 @@ export async function writeMaterials(directory: string, { request, ai, attachmen
   await writeFile(join(directory, 'comments.md'), commentTexts(comments).join('\n'));
   const attachmentDirectory = join(directory, 'attachments');
   await mkdir(attachmentDirectory);
-  for (const { fileName, content } of attachments) {
-    await writeFile(join(attachmentDirectory, fileName), content);
+  for (const attachment of issue.attachments) {
+    const content = await client.downloadAttachment(issue.issueKey, attachment.id);
+    await writeFile(join(attachmentDirectory, attachmentFileName(attachment)), content);
   }
 }
