@@ -317,7 +317,7 @@ getDocument(id: string): Promise<Document>;
 - [x] `config.example.yaml` の `PROJ` に `projectSearch: true` を加え、`node --test test/unit/config.test.ts` が通ることを確かめる。省いたときのテストは、その行を消した設定で確かめる形に直す
 - [x] `ROADMAP.md` の項目を、残っている課題だけに書き換える。残るのは、類義語での見落としと、Backlog AI アシスタントに任せる方法の見送り
 - [x] コミットする（`docs: 過去の課題とドキュメントを調べる機能に設計書とロードマップを合わせる`）
-- [ ] ユーザーの承認を取ってから、テスト用プロジェクトで本物の Backlog と Claude Code を使って確かめ、結果を報告する
+- [x] ユーザーの承認を取ってから、テスト用プロジェクトで本物の Backlog と Claude Code を使って確かめ、結果を報告する
   - 前の課題と食い違う依頼を出し、報告か質問でそのことに触れる
   - 本物の Claude Code でも、MCP のサーバーに `PROJECT_SEARCH` が届き、4つのツールが見える
   - ドキュメントの検索が、複数の語、`OR`、部分一致をどう扱うかを見て、ツールの説明と違えば直す
