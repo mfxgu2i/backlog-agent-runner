@@ -191,11 +191,11 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
   });
 
   test('作業が時間の上限を超えると、コンテナを止めて失敗を報告する', async (t) => {
-    const scenario = await setUp(t, { workMinutes: 0.05 });
+    const scenario = await setUp(t, { workMinutes: 0.15 });
 
     const reported = await runOnce(scenario, scenario.assignedIssue('endless'));
 
-    assert.match(reported, /^作業を完了できませんでした。\n作業時間が上限の0\.05分を超えたため止めました。\n/);
+    assert.match(reported, /^作業を完了できませんでした。\n作業時間が上限の0\.15分を超えたため止めました。\n/);
     await assertNoPullRequest(scenario);
   });
 
