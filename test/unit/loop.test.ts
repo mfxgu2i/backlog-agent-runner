@@ -8,7 +8,7 @@ import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, comment, issue, issueRequest, requester } from '../support/fixtures.ts';
 
 const project: ProjectConfig = {
-  key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'npm test',
+  key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'npm test', projectSearch: true,
 };
 
 class Stop extends Error {}

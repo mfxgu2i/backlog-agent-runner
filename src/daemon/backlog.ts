@@ -12,6 +12,7 @@ export type Comment = {
   id: number; content: string | null; created: string; createdUser: User | null;
   changeLog: { field: string; newValue: string | null; originalValue: string | null }[];
 };
+export type DocumentNode = { id: string; name?: string; children?: DocumentNode[] };
 export type PullRequest = {
   number: number; summary: string; description: string; branch: string; base: string;
   status: { id: number; name: string };
@@ -45,7 +46,9 @@ export class BacklogClient {
     return this.#json('GET', '/api/v2/users/myself');
   }
 
-  getProject(projectIdOrKey: string): Promise<{ id: number; projectKey: string; textFormattingRule: TextFormat }> {
+  getProject(projectIdOrKey: string): Promise<{
+    id: number; projectKey: string; textFormattingRule: TextFormat; useDocument: boolean;
+  }> {
     return this.#json('GET', `/api/v2/projects/${encodeURIComponent(projectIdOrKey)}`);
   }
 
@@ -94,6 +97,14 @@ export class BacklogClient {
       for (const comment of added) comments.set(comment.id, comment);
       minId = [['minId', String(added.at(-1)?.id)]];
     }
+  }
+
+  async getActiveDocuments(projectId: number): Promise<DocumentNode[]> {
+    const { useDocument } = await this.getProject(String(projectId));
+    if (!useDocument) return [];
+    const { activeTree } = await this.#json<{ activeTree: { children?: DocumentNode[] } }>(
+      'GET', '/api/v2/documents/tree', { query: [['projectIdOrKey', String(projectId)]] });
+    return activeTree.children ?? [];
   }
 
   downloadAttachment(issueKey: string, attachmentId: number): Promise<Uint8Array> {

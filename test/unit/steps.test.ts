@@ -99,7 +99,7 @@ beforeEach(async () => {
   const target = issue({ id: 1, issueKey: 'PROJ-1', attachments: [{ id: 7, name: '../a.txt' }] });
   backlog.issues = [target];
   const project = {
-    key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none',
+    key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none', projectSearch: true,
   };
   config = {
     backlog: { host: 'example.backlog.jp' }, dataDir, pollSeconds: 60,
@@ -213,6 +213,24 @@ test('課題用ブランチの PR の件名、説明、コメントを、資料�
   backlog.pullRequestComments.set(3, [pullRequestComment({ content: 'ここを直してください' })]);
   const { workspace } = await prepare();
   assert.match(await readFile(join(workspace.materials, 'pull-requests.md'), 'utf8'), /^# PR #3（Open）\n[^]*PR の件名\n[^]*PR の説明\n[^]*ここを直してください\n$/);
+});
+
+test('調べられるプロジェクトでは、ドキュメントの一覧を資料に入れる', async () => {
+  backlog.activeDocuments = [{ id: 'a', name: '公開の手順' }];
+  const { workspace } = await prepare();
+  assert.match(await readFile(join(workspace.materials, 'documents.md'), 'utf8'), /^- a 公開の手順$/m);
+});
+
+test('調べられないプロジェクトでは、ドキュメントの一覧を取得せず、資料にも入れない', async () => {
+  request.project = { ...request.project, projectSearch: false };
+  const { workspace } = await prepare();
+  assert.ok(!(await readdir(workspace.materials)).includes('documents.md'));
+  assert.equal(backlog.lastQuery('/documents/tree'), undefined);
+});
+
+test('ドキュメントの一覧を取得できなければ、準備に失敗する', async () => {
+  backlog.failNext(500, undefined, { method: 'GET', path: /\/documents\/tree$/ });
+  await assert.rejects(prepare(), /documents\/tree が 500/);
 });
 
 test('開いている PR が2つあれば、新しいほうを置き換える', async () => {

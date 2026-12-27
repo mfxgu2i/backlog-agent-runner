@@ -91,7 +91,7 @@ test('最後まで答えると、start で読める設定ができ、ディレ�
   assert.deepEqual(settings.config, {
     backlog: { host: 'example.backlog.jp' }, dataDir: join(directory, 'data'), pollSeconds: 60,
     limits: { workMinutes: 60, verifyMinutes: 15, usd: 5, memoryGb: 6 },
-    projects: [{ key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none' }],
+    projects: [{ key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none', projectSearch: true }],
   });
   assert.deepEqual([settings.backlogApiKey, settings.llmApiKey], [FakeBacklog.API_KEY, LLM_KEY]);
   assert.equal((await stat(directory)).mode & 0o777, 0o700);

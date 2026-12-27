@@ -114,7 +114,9 @@ test('更新のあとも担当者が変わっていなければ失敗する', as
 test('自分、プロジェクト、参加者、リポジトリを取得する', async () => {
   backlog.projectId = 7;
   assert.deepEqual(await client.getMyself(), AI);
-  assert.deepEqual(await client.getProject('PROJ'), { id: 7, projectKey: 'PROJ', textFormattingRule: 'markdown' });
+  assert.deepEqual(await client.getProject('PROJ'), {
+    id: 7, projectKey: 'PROJ', textFormattingRule: 'markdown', useDocument: true,
+  });
   assert.deepEqual(await client.getProjectUsers('PROJ'), [{ ...AI }]);
   assert.equal(await client.getRepositorySshUrl(project), backlog.sshUrl);
   assert.deepEqual(await client.getRepositories('PROJ'), [{ name: 'website', sshUrl: backlog.sshUrl }]);
@@ -203,4 +205,22 @@ test('30秒で打ち切る', async (t) => {
   backlog.hangNext();
   await assert.rejects(client.getMyself(), failsWith(/GET \/api\/v2\/users\/myself.*TimeoutError/));
   assert.deepEqual(mocked.mock.calls[0]?.arguments, [30_000]);
+});
+
+test('ドキュメントの階層から、ゴミ箱の外にあるものだけを返す', async () => {
+  backlog.activeDocuments = [{ id: 'a', name: '公式サイト', children: [{ id: 'b', name: '公開の手順' }] }];
+  backlog.trashedDocuments = [{ id: 'c', name: '捨てた手順' }];
+  assert.deepEqual(await client.getActiveDocuments(1), backlog.activeDocuments);
+  assert.deepEqual(backlog.lastQuery('/documents/tree'), { projectIdOrKey: '1' });
+});
+
+test('ドキュメントが1件もなく、階層に子の項目がなければ、空の一覧を返す', async () => {
+  backlog.activeDocuments = undefined;
+  assert.deepEqual(await client.getActiveDocuments(1), []);
+});
+
+test('ドキュメントの機能を使っていなければ、階層を取得せずに空の一覧を返す', async () => {
+  backlog.useDocument = false;
+  assert.deepEqual(await client.getActiveDocuments(1), []);
+  assert.equal(backlog.lastQuery('/documents/tree'), undefined);
 });

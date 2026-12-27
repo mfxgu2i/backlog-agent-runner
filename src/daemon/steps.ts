@@ -6,6 +6,7 @@ import { isOpen, isRequested, type BacklogClient, type User } from './backlog.ts
 import { BUNDLE_FILE, bundleOrFindProblem } from './bundle.ts';
 import type { Config } from './config.ts';
 import { runContainer, type ContainerOptions, type ContainerResult } from './container.ts';
+import { writeDocumentIndex } from './documents.ts';
 import { messageOf } from './error-message.ts';
 import type { Git } from './git.ts';
 import { RequestInbox } from './inbox.ts';
@@ -93,6 +94,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       });
       await writeMaterials(materials, { request, ai, client });
       await writePullRequests(materials, { client, project, issueId: issue.id, branch });
+      if (project.projectSearch) await writeDocumentIndex(materials, await client.getActiveDocuments(issue.projectId));
       return { repositoryUrl, startCommit };
     },
 

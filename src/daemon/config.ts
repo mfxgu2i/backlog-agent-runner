@@ -9,6 +9,7 @@ const positive = z.number().positive();
 
 const projectSchema = z.strictObject({
   repository: text, baseBranch: text, targetBranch: text, dockerfile: text.optional(), verify: text,
+  projectSearch: z.boolean().default(true),
 });
 const schema = z.strictObject({
   backlog: z.strictObject({ host: text }),

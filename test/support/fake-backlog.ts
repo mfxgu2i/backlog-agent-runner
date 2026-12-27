@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
-import type { Comment, Issue, TextFormat, User } from '../../src/daemon/backlog.ts';
+import type { Comment, DocumentNode, Issue, TextFormat, User } from '../../src/daemon/backlog.ts';
 import type { PullRequestComment } from '../../src/daemon/pull-requests.ts';
 import { AI, issue, pullRequest, type LinkedPullRequest } from './fixtures.ts';
 
@@ -28,6 +28,9 @@ export class FakeBacklog {
   textFormattingRule: TextFormat = 'markdown';
   repositories = new Map([['PROJ', ['website']]]);
   sshUrl = 'example@example.git.backlog.jp:/PROJ/website.git';
+  useDocument = true;
+  activeDocuments: DocumentNode[] | undefined = [];
+  trashedDocuments: DocumentNode[] = [];
   minIdIsInclusive = false;
   ignoreAssigneeChange = false;
   requests: RecordedRequest[] = [];
@@ -99,7 +102,8 @@ export class FakeBacklog {
       if (!this.repositories.has(projectKey)) {
         return send(response, 404, { errors: [{ message: 'プロジェクトがありません' }] });
       }
-      return send(response, 200, { id: this.projectId, projectKey, textFormattingRule: this.textFormattingRule });
+      const { projectId: id, textFormattingRule, useDocument } = this;
+      return send(response, 200, { id, projectKey, textFormattingRule, useDocument });
     }
     if ((match = /^GET \/projects\/([^/]+)\/git\/repositories$/.exec(route))) {
       return send(response, 200, this.repositories.get(match[1]!)!.map((name) => ({ name, sshUrl: this.sshUrl })));
@@ -107,6 +111,14 @@ export class FakeBacklog {
     if (/^GET \/projects\/[^/]+\/users$/.test(route)) return send(response, 200, this.users);
     if (/^GET \/projects\/[^/]+\/git\/repositories\/[^/]+$/.test(route)) {
       return send(response, 200, { sshUrl: this.sshUrl });
+    }
+    if (route === 'GET /documents/tree') {
+      if (!this.useDocument) return send(response, 404, { errors: [{ message: 'ActiveRoot node not found.' }] });
+      return send(response, 200, {
+        projectId: params.get('projectIdOrKey'),
+        activeTree: { id: 'Active', children: this.activeDocuments },
+        trashTree: { id: 'Trash', children: this.trashedDocuments },
+      });
     }
     if (route === 'GET /issues') {
       const projectIds = params.getAll('projectId[]').map(Number);
