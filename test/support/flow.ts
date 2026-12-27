@@ -29,7 +29,7 @@ const namesIn = (directory: string) => readdir(directory).catch((error: NodeJS.E
 });
 
 export async function setUp(
-  t: TestContext, { verify = 'none', workMinutes = 60, daemonScript = sourceDaemonScript } = {},
+  t: TestContext, { verify = 'none', workMinutes = 60, daemonScript = sourceDaemonScript, projectSearch = true } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'flow-'));
   const remote = await createRemote(directory, 'staging');
@@ -47,7 +47,7 @@ export async function setUp(
     dataDir,
     pollSeconds: 60,
     limits: { workMinutes, verifyMinutes: 5, usd: 5 },
-    projects: { PROJ: { repository: 'website', baseBranch: 'main', targetBranch: 'staging', dockerfile, verify } },
+    projects: { PROJ: { repository: 'website', baseBranch: 'main', targetBranch: 'staging', dockerfile, verify, projectSearch } },
   }));
 
   const listContainers = async () =>

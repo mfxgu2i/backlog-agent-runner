@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { buildBaseImage } from '../../src/daemon/images.ts';
 import { INTERRUPTED_COMMENT, NO_REQUESTER_COMMENT } from '../../src/daemon/messages.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
-import { comment, requester } from '../support/fixtures.ts';
+import { comment, document, issue, requester } from '../support/fixtures.ts';
 import { LLM_KEY, runOnce, setUp, type Scenario } from '../support/flow.ts';
 import { git } from '../support/git.ts';
 
@@ -148,6 +148,24 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     assert.equal(scenario.pullRequestPosts().length, 1, await scenario.context());
   });
+
+  for (const [name, scenarioName, projectSearch, pattern] of [
+    ['過去の課題とドキュメントを調べて submit すると、読んだ内容を報告できる', 'lookUp', true, /終了日は3月31日です[^]*公開の前に確かめます/],
+    ['調べられないプロジェクトでは、要求を直接置いても断られ、そのあとの submit で PR ができる', 'lookUpDirectly', false, /調べられません/],
+  ] as const) {
+    test(name, async (t) => {
+      const scenario = await setUp(t, { projectSearch });
+      const target = scenario.assignedIssue(scenarioName);
+      scenario.backlog.issues.push(issue({ assignee: null, summary: '湯めぐりのページを作る', description: '終了日は3月31日です' }));
+      const guide = document({ title: '湯めぐりの手順', plain: '公開の前に確かめます' });
+      scenario.backlog.documents = [guide];
+      scenario.backlog.activeDocuments = [{ id: guide.id, name: guide.title! }];
+      const reported = await runOnce(scenario, target);
+      assert.match(reported, pattern);
+      assert.equal(scenario.pullRequestPosts().length, 1, reported);
+      assert.equal(scenario.backlog.requests.some((each) => each.query.keyword !== undefined), projectSearch);
+    });
+  }
 
   test('コミットせずに submit すると、PR を作らず、変更がなかったことを報告する', async (t) => {
     const scenario = await setUp(t);

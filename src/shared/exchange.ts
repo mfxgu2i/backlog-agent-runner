@@ -46,8 +46,9 @@ export type SubmitRequest = Extract<AgentRequest, { tool: 'submit' }>;
 export type LookupRequest = Extract<AgentRequest, { tool: 'search_project' | 'read_project' }>;
 export type ResultRequest = Exclude<AgentRequest, { tool: 'start' } | LookupRequest>;
 export type AgentResponse = { accepted: boolean; message: string };
+type Tools<T extends AgentRequest> = Record<T['tool'], { description: string; inputSchema: z.ZodRawShape }>;
 
-export const tools: Record<Exclude<AgentRequest, LookupRequest>['tool'], { description: string; inputSchema: z.ZodRawShape }> = {
+export const baseTools: Tools<Exclude<AgentRequest, LookupRequest>> = {
   start: {
     description: '作業を始めることを伝える。課題が「処理中」になり、作業を始めたことが依頼者に伝わる。',
     inputSchema: {},
@@ -59,5 +60,16 @@ export const tools: Record<Exclude<AgentRequest, LookupRequest>['tool'], { descr
   ask: {
     description: '依頼者に質問する。答えが付くと、新しい依頼としてはじめから作業する。',
     inputSchema: askShape,
+  },
+};
+
+export const lookupTools: Tools<LookupRequest> = {
+  search_project: {
+    description: '同じプロジェクトの過去の課題とそのコメント、ドキュメントを、語で探す。課題では、空白で区切るとすべての語を含むもの、OR を挟むとどれかを含むものを探す。類義語では見つからない。ドキュメントが見つからなければ、1語ずつ探し直す。',
+    inputSchema: searchShape,
+  },
+  read_project: {
+    description: '過去の課題の本文とコメント、またはドキュメントの本文を読む。',
+    inputSchema: readShape,
   },
 };

@@ -15,7 +15,7 @@ COPY package.json npm-shrinkwrap.json ./
 RUN npm ci --omit=dev \
   && rm -rf /root/.npm
 COPY images/base/mcp.json ./
-COPY images/base/common-rules.md images/base/
+COPY images/base/common-rules.md images/base/project-search-rules.md images/base/
 COPY src/shared src/shared/
 COPY src/container src/container/
 RUN chmod -R u=rwX,go=rX /opt/agent

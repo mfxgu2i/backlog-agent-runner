@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { RequestInbox } from '../../src/daemon/inbox.ts';
+import type { LookupRequest } from '../../src/shared/exchange.ts';
 
 const server = fileURLToPath(new URL('../../src/container/mcp-server.ts', import.meta.url));
 
@@ -19,6 +20,16 @@ let started: number;
 let client: Client;
 let scanning: AbortController;
 let scans: Promise<void>;
+
+let lookups: LookupRequest[];
+
+async function connect(env: Record<string, string>): Promise<Client> {
+  const connected = new Client({ name: 'test', version: '0.0.0' });
+  await connected.connect(
+    new StdioClientTransport({ command: process.execPath, args: [server, requests, responses], env }),
+  );
+  return connected;
+}
 
 async function scanRepeatedly(signal: AbortSignal) {
   while (!signal.aborted) {
@@ -38,18 +49,19 @@ beforeEach(async () => {
   responses = join(root, 'responses');
   await Promise.all([requests, responses].map((directory) => mkdir(directory)));
   started = 0;
+  lookups = [];
   inbox = new RequestInbox({ requests, responses }, {
     async start() {
       started += 1;
       return undefined;
     },
     findProblem: async () => undefined,
-    lookup: undefined,
+    async lookup(request) {
+      lookups.push(request);
+      return { accepted: true, message: '見つかりました' };
+    },
   });
-  client = new Client({ name: 'test', version: '0.0.0' });
-  await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: [server, requests, responses] }),
-  );
+  client = await connect({ PROJECT_SEARCH: 'true' });
   scanning = new AbortController();
   scans = scanRepeatedly(scanning.signal);
 });
@@ -60,9 +72,26 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-test('start、submit、ask だけを見せる', async () => {
+test('調べられるプロジェクトでは、5つのツールを見せる', async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['ask', 'start', 'submit']);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['ask', 'read_project', 'search_project', 'start', 'submit']);
+});
+
+for (const [name, env] of [['false', { PROJECT_SEARCH: 'false' }], ['未設定', {}]] as const) {
+  test(`PROJECT_SEARCH が${name}なら、start、submit、ask だけを見せる`, async (t) => {
+    const restricted = await connect(env);
+    t.after(() => restricted.close());
+    const { tools } = await restricted.listTools();
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['ask', 'start', 'submit']);
+  });
+}
+
+test('調べるツールは、結果をツールの結果として返し、作業を終わらせない', async () => {
+  const result = await client.callTool({ name: 'read_project', arguments: { id: 'PROJ-1' } });
+  assert.deepEqual(lookups, [{ tool: 'read_project', arguments: { id: 'PROJ-1', start: 0 } }]);
+  assert.deepEqual(result.content, [{ type: 'text', text: '見つかりました' }]);
+  assert.notEqual(result.isError, true);
+  assert.equal(inbox.accepted, undefined);
 });
 
 test('要求を渡し、応答をツールの結果として返す', async () => {

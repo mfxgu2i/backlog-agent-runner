@@ -20,14 +20,19 @@ function parseResult(line: string): Result | undefined {
   }
 }
 
+const readRules = (name: string) => readFileSync(new URL(`../../images/base/${name}`, import.meta.url), 'utf8');
+
 function main() {
   const repo = join(process.env.AGENT_WORK_DIR ?? '/work', 'repo');
-  const commonRules = readFileSync(new URL('../../images/base/common-rules.md', import.meta.url), 'utf8');
+  const rules = [
+    readRules('common-rules.md'),
+    ...(process.env.PROJECT_SEARCH === 'true' ? [readRules('project-search-rules.md')] : []),
+  ].join('\n');
   const claude = spawn(
     'claude',
     [
       '-p', '/work/materials にある課題の依頼に取り組んでください。',
-      '--append-system-prompt', commonRules,
+      '--append-system-prompt', rules,
       '--mcp-config', '/opt/agent/mcp.json',
       '--settings', '{"enableAllProjectMcpServers":true,"attribution":{"commit":"","pr":""}}',
       '--max-budget-usd', process.env.LLM_BUDGET_USD!,

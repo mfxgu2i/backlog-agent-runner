@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { tools, type AgentResponse } from '../shared/exchange.ts';
+import { baseTools, lookupTools, type AgentResponse } from '../shared/exchange.ts';
 
 const [requests, responses] = process.argv.slice(2) as [string, string];
 
@@ -27,6 +27,7 @@ async function awaitResponse(path: string): Promise<AgentResponse> {
   }
 }
 
+const tools = { ...baseTools, ...(process.env.PROJECT_SEARCH === 'true' && lookupTools) };
 const server = new McpServer({ name: 'backlog-agent-runner', version: '0.0.0' });
 for (const [tool, definition] of Object.entries(tools)) {
   server.registerTool(tool, definition, async (args) => {

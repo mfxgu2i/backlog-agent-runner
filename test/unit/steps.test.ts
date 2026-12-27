@@ -158,7 +158,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
   const passed = args.flatMap((each, index) => (args[index - 1] === '--env' ? [each] : []));
   assert.equal(passed.shift(), `TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
   assert.deepEqual(Object.fromEntries(passed.map((name) => [name, env[name]])), {
-    LLM_API_KEY: KEY, LLM_BUDGET_USD: '5',
+    LLM_API_KEY: KEY, LLM_BUDGET_USD: '5', PROJECT_SEARCH: 'true',
     GIT_AUTHOR_NAME: AI.name, GIT_AUTHOR_EMAIL: AI.mailAddress,
     GIT_COMMITTER_NAME: AI.name, GIT_COMMITTER_EMAIL: AI.mailAddress,
   });
@@ -357,6 +357,8 @@ for (const [name, projectSearch, accepted, pattern] of [
     await useDocker(searchThenSubmit);
     const { accepted: submission } = await steps.runAgent(request, workspace);
     assert.equal(submission?.tool, 'submit');
+    const created = JSON.parse(await readFile(join(binDir, 'work-created.json'), 'utf8'));
+    assert.equal(created.env.PROJECT_SEARCH, String(projectSearch));
     const response = JSON.parse((submission as SubmitRequest).arguments.report);
     assert.equal(response.accepted, accepted);
     assert.match(response.message, pattern);

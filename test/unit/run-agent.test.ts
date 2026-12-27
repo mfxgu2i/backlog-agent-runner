@@ -9,6 +9,7 @@ import { exitCodeFor } from '../../src/container/run-agent.ts';
 
 const runAgent = fileURLToPath(new URL('../../src/container/run-agent.ts', import.meta.url));
 const commonRules = new URL('../../images/base/common-rules.md', import.meta.url);
+const searchRules = new URL('../../images/base/project-search-rules.md', import.meta.url);
 
 const success = JSON.stringify({ type: 'result', subtype: 'success', is_error: false });
 const overBudget = JSON.stringify({ type: 'result', subtype: 'error_max_budget_usd', is_error: true });
@@ -19,10 +20,11 @@ writeFileSync(process.env.FAKE_CLAUDE_RECORD, JSON.stringify({ args: process.arg
 process.stdout.write(process.env.FAKE_CLAUDE_OUTPUT);
 `;
 
-async function runAgentWithFakeClaude({ files, output = [success], installed = true }: {
+async function runAgentWithFakeClaude({ files, output = [success], installed = true, projectSearch }: {
   files: Record<string, string>;
   output?: string[];
   installed?: boolean;
+  projectSearch?: string;
 }) {
   const root = await mkdtemp(join(tmpdir(), 'run-agent-'));
   try {
@@ -43,6 +45,7 @@ async function runAgentWithFakeClaude({ files, output = [success], installed = t
       AGENT_WORK_DIR: root,
       LLM_API_KEY: 'test-key',
       LLM_BUDGET_USD: '5',
+      ...(projectSearch && { PROJECT_SEARCH: projectSearch }),
       FAKE_CLAUDE_RECORD: record,
       FAKE_CLAUDE_OUTPUT: output.map((line) => `${line}\n`).join(''),
     };
@@ -114,5 +117,16 @@ test('claude を起動できなければ、理由を出して失敗にする', a
 
 test('AGENTS.md は Claude Code が自分で読むので、システムプロンプトには共通ルールだけを入れる', async () => {
   const run = await runAgentWithFakeClaude({ files: { 'AGENTS.md': '独自の決まり' } });
+  assert.equal(run.systemPrompt, await readFile(commonRules, 'utf8'));
+});
+
+test('調べられるプロジェクトでは、共通ルールに続けて、調べることについてのルールを渡す', async () => {
+  const run = await runAgentWithFakeClaude({ files: {}, projectSearch: 'true' });
+  assert.equal(run.systemPrompt, `${await readFile(commonRules, 'utf8')}\n${await readFile(searchRules, 'utf8')}`);
+  assert.equal(run.env.PROJECT_SEARCH, 'true');
+});
+
+test('調べられないプロジェクトでは、共通ルールだけを渡す', async () => {
+  const run = await runAgentWithFakeClaude({ files: {}, projectSearch: 'false' });
   assert.equal(run.systemPrompt, await readFile(commonRules, 'utf8'));
 });

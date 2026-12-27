@@ -133,6 +133,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         env: {
           LLM_API_KEY: llmApiKey,
           LLM_BUDGET_USD: String(config.limits.usd),
+          PROJECT_SEARCH: String(request.project.projectSearch),
           GIT_AUTHOR_NAME: ai.name,
           GIT_AUTHOR_EMAIL: ai.mailAddress,
           GIT_COMMITTER_NAME: ai.name,
