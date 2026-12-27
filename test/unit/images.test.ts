@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { afterEach, beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Config } from '../../src/daemon/config.ts';
 import { baseImage, prepareImages } from '../../src/daemon/images.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
-import { failBuilds, installFakeDocker } from '../support/fake-docker.ts';
+import { failBuilds, hangBuilds, installFakeDocker } from '../support/fake-docker.ts';
 import { project } from '../support/fixtures.ts';
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -118,4 +118,17 @@ test('ビルドに失敗したら、どのイメージかを示して失敗す�
   await failBuilds(binDir);
   await assert.rejects(prepareImages({ directory, config: withDockerfile('site/Dockerfile') }),
     /backlog-agent-runner-project:PROJ のビルドに失敗しました/);
+});
+
+test('ビルドが30分たっても終わらなければ、止めて失敗する', { timeout: 20_000 }, async () => {
+  await hangBuilds(binDir);
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const failed = assert.rejects(prepareImages({ directory, config: configWith(project) }), /30分たっても終わらない/);
+    while ((await builds()).length === 0);
+    mock.timers.tick(30 * 60_000);
+    await failed;
+  } finally {
+    mock.timers.reset();
+  }
 });

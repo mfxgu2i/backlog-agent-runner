@@ -8,6 +8,7 @@ const built = (tag) => __dirname + '/' + encodeURIComponent(tag);
 fs.appendFileSync(__dirname + '/calls', JSON.stringify(args) + '\\n');
 if (args[0] === 'build') {
   if (fs.existsSync(__dirname + '/fail-build')) process.exit(1);
+  if (fs.existsSync(__dirname + '/hang-build')) return setTimeout(() => {}, 15_000);
   fs.writeFileSync(built(args[args.indexOf('--tag') + 1]), '');
 }
 if (args[0] === 'image') {
@@ -22,3 +23,4 @@ export async function installFakeDocker(binDir: string): Promise<void> {
 }
 
 export const failBuilds = (binDir: string) => writeFile(join(binDir, 'fail-build'), '');
+export const hangBuilds = (binDir: string) => writeFile(join(binDir, 'hang-build'), '');

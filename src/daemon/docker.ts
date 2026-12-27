@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { promisify } from 'node:util';
 
 const COMMAND_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MINUTES = 30;
 
 const execFileAsync = promisify(execFile);
 const runningCommands = new Set<ChildProcess>();
@@ -34,10 +35,13 @@ export async function dockerBuild(args: string[]): Promise<void> {
     env: dockerEnvironment(), stdio: ['ignore', process.stderr, process.stderr],
   });
   runningCommands.add(child);
+  const timer = setTimeout(() => child.kill('SIGKILL'), BUILD_TIMEOUT_MINUTES * 60_000);
   try {
     const [code, signal] = await once(child, 'close');
+    if (child.killed) throw new Error(`docker build が${BUILD_TIMEOUT_MINUTES}分たっても終わらないので止めました`);
     if (code !== 0) throw new Error(`docker build が失敗しました（${signal ?? `終了コード${code}`}）`);
   } finally {
+    clearTimeout(timer);
     runningCommands.delete(child);
   }
 }
