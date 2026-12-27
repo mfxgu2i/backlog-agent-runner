@@ -2,9 +2,9 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
-import type { Comment, Issue, PullRequest, User } from '../../src/daemon/backlog.ts';
+import type { Comment, Issue, User } from '../../src/daemon/backlog.ts';
 import type { PullRequestComment } from '../../src/daemon/pull-request-comments.ts';
-import { AI, issue, pullRequest } from './fixtures.ts';
+import { AI, issue, pullRequest, type LinkedPullRequest } from './fixtures.ts';
 
 export type RecordedRequest = {
   method: string; path: string; query: Record<string, string>;
@@ -19,7 +19,7 @@ export class FakeBacklog {
   issues: Issue[] = [];
   staleList: Issue[] | undefined;
   comments: Comment[] = [];
-  pullRequests: PullRequest[] = [];
+  pullRequests: LinkedPullRequest[] = [];
   pullRequestComments = new Map<number, PullRequestComment[]>();
   ai: typeof AI | undefined = AI;
   users: User[] = [AI];
@@ -152,11 +152,13 @@ export class FakeBacklog {
       return;
     }
     if (/^GET \/projects\/[^/]+\/git\/repositories\/[^/]+\/pullRequests$/.test(route)) {
-      return send(response, 200, page(this.pullRequests));
+      const issueIds = params.getAll('issueId[]').map(Number);
+      return send(response, 200, page(this.pullRequests.filter((each) =>
+        issueIds.length === 0 || (each.issue !== null && issueIds.includes(each.issue.id)))));
     }
     if (/^POST \/projects\/[^/]+\/git\/repositories\/[^/]+\/pullRequests$/.test(route)) {
       const number = Math.max(0, ...this.pullRequests.map((each) => each.number)) + 1;
-      const created = pullRequest({ number, branch: body.branch, base: body.base });
+      const created = pullRequest({ number, branch: body.branch, base: body.base, issue: { id: Number(body.issueId) } });
       this.pullRequests.push(created);
       return send(response, 201, created);
     }

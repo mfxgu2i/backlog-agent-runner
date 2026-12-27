@@ -17,11 +17,11 @@ function commentedLine({ filePath, position, oldBlobId, newBlobId }: PullRequest
   return `ファイル \`${filePath}\` の、次のコマンドで表示される行へのコメント\n\n    ${lines} | sed -n ${position}p\n\n`;
 }
 
-export async function writePullRequestComments(directory: string, { client, project, branch }: {
-  client: BacklogClient; project: ProjectConfig; branch: string;
+export async function writePullRequestComments(directory: string, { client, project, issueId, branch }: {
+  client: BacklogClient; project: ProjectConfig; issueId: number; branch: string;
 }): Promise<void> {
   const texts: string[] = [];
-  for (const { number, status } of await client.getPullRequests(project, branch)) {
+  for (const { number, status } of await client.getPullRequests(project, { issueId, branch })) {
     const comments = await client.getComments<PullRequestComment>(`${pullRequestsPath(project)}/${number}/comments`);
     texts.push(`# PR #${number}（${status.name}）\n`, ...commentTexts(comments.map((comment) =>
       ({ ...comment, content: comment.content && commentedLine(comment) + comment.content }))));

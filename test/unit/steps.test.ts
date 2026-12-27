@@ -89,7 +89,7 @@ beforeEach(async () => {
   backlog = await FakeBacklog.start();
   backlog.sshUrl = remote;
   backlog.attachments.set(7, new TextEncoder().encode('添付の中身'));
-  const target = issue({ issueKey: 'PROJ-1', attachments: [{ id: 7, name: '../a.txt' }] });
+  const target = issue({ id: 1, issueKey: 'PROJ-1', attachments: [{ id: 7, name: '../a.txt' }] });
   backlog.issues = [target];
   const project = {
     key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none',

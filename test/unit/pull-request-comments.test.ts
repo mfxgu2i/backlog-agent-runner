@@ -23,7 +23,7 @@ afterEach(async () => {
 
 async function written(): Promise<string> {
   const client = new BacklogClient({ baseUrl: backlog.url, apiKey: FakeBacklog.API_KEY });
-  await writePullRequestComments(directory, { client, project, branch: 'feature/PROJ-1' });
+  await writePullRequestComments(directory, { client, project, issueId: 1, branch: 'feature/PROJ-1' });
   return readFile(join(directory, 'pull-request-comments.md'), 'utf8');
 }
 

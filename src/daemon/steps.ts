@@ -78,7 +78,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         attachments.push({ fileName: attachmentFileName(attachment), content });
       }
       await writeMaterials(materials, { issue, comments, attachments });
-      await writePullRequestComments(materials, { client, project, branch });
+      await writePullRequestComments(materials, { client, project, issueId: issue.id, branch });
       return { repositoryUrl, startCommit };
     },
 
@@ -127,8 +127,8 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       });
     },
 
-    async hasOnlyClosedPullRequests({ project }, { branch }) {
-      const pullRequests = await client.getPullRequests(project, branch);
+    async hasOnlyClosedPullRequests({ project, issue }, { branch }) {
+      const pullRequests = await client.getPullRequests(project, { issueId: issue.id, branch });
       return pullRequests.length > 0 && !pullRequests.some(isOpen);
     },
 
@@ -151,7 +151,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         summary: clean(submitted.title).replace(/[\n\u2028\u2029]+/g, ' '),
         description: clean(pullRequestDescription(submitted, verification, issue.issueKey)),
       };
-      const open = (await client.getPullRequests(project, branch)).findLast(isOpen);
+      const open = (await client.getPullRequests(project, { issueId: issue.id, branch })).findLast(isOpen);
       if (!open) {
         const number = await client.createPullRequest(project, {
           ...texts, branch, issueId: issue.id, assigneeId: requester.id,

@@ -30,6 +30,11 @@ export function pullRequestComment(overrides: Partial<PullRequestComment> = {}):
   return { ...comment(), oldBlobId: null, newBlobId: null, filePath: null, position: null, ...overrides };
 }
 
-export function pullRequest(overrides: Partial<PullRequest> = {}): PullRequest {
-  return { number: nextId(), branch: 'feature/PROJ-1', base: 'staging', status: { id: 1, name: 'Open' }, ...overrides };
+export type LinkedPullRequest = PullRequest & { issue: { id: number } | null };
+
+export function pullRequest(overrides: Partial<LinkedPullRequest> = {}): LinkedPullRequest {
+  return {
+    number: nextId(), branch: 'feature/PROJ-1', base: 'staging', status: { id: 1, name: 'Open' }, issue: { id: 1 },
+    ...overrides,
+  };
 }

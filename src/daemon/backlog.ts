@@ -104,9 +104,12 @@ export class BacklogClient {
     }
   }
 
-  async getPullRequests(project: ProjectConfig, branch: string): Promise<PullRequest[]> {
+  async getPullRequests(
+    project: ProjectConfig, { issueId, branch }: { issueId: number; branch: string },
+  ): Promise<PullRequest[]> {
     const found: PullRequest[] = [];
-    for await (const each of this.#pagedItems<PullRequest>(pullRequestsPath(project), [])) {
+    const query: [string, string][] = [['issueId[]', String(issueId)]];
+    for await (const each of this.#pagedItems<PullRequest>(pullRequestsPath(project), query)) {
       if (each.branch === branch && each.base === project.targetBranch) found.push(each);
     }
     return found.sort((a, b) => a.number - b.number);

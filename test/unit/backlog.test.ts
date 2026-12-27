@@ -117,17 +117,20 @@ test('添付ファイルの中身をそのまま返す', async () => {
   assert.equal(backlog.requests[0]?.path, '/api/v2/issues/PROJ-1/attachments/5');
 });
 
-test('課題用ブランチから統合先への PR を、閉じたものも含めて、すべてのページから番号順に返す', async () => {
+test('課題に関連付いた、課題用ブランチから統合先への PR を、閉じたものも含めて、すべてのページから番号順に返す', async () => {
   backlog.pullRequests = [
     pullRequest({ number: 200 }),
     ...Array.from({ length: 100 }, () => pullRequest({ branch: 'feature/PROJ-9' })),
     pullRequest({ number: 3, base: 'main' }),
+    pullRequest({ number: 4, issue: { id: 2 } }),
+    pullRequest({ number: 5, issue: null }),
     pullRequest({ number: 2, status: { id: 3, name: 'Merged' } }),
     pullRequest({ number: 1, status: { id: 2, name: 'Closed' } }),
   ];
-  const found = await client.getPullRequests(project, 'feature/PROJ-1');
+  const found = await client.getPullRequests(project, { issueId: 1, branch: 'feature/PROJ-1' });
   assert.deepEqual(found.map((each) => [each.number, isOpen(each)]), [[1, false], [2, false], [200, true]]);
-  assert.deepEqual(await client.getPullRequests(project, 'feature/PROJ-2'), []);
+  assert.deepEqual(backlog.lastQuery('/pullRequests'), { 'issueId[]': '1', count: '100', offset: '100' });
+  assert.deepEqual(await client.getPullRequests(project, { issueId: 1, branch: 'feature/PROJ-2' }), []);
 });
 
 test('PR を作って番号を返し、ページの URL を組み立てる', async () => {
