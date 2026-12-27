@@ -58,10 +58,10 @@ test('verify が空白だけなら失敗する', () => {
 });
 
 test('projectSearch は省けて、省くと true になる', () => {
-  assert.equal(parseConfig(example).projects[0]?.projectSearch, true);
+  assert.equal(parseConfig(without(/^ +projectSearch:.*$/m)).projects[0]?.projectSearch, true);
 });
 
 test('projectSearch に false を書ける', () => {
-  const config = parseConfig(example.replace(/^( +)verify:/m, '$1projectSearch: false\n$1verify:'));
+  const config = parseConfig(example.replace('projectSearch: true', 'projectSearch: false'));
   assert.equal(config.projects[0]?.projectSearch, false);
 });

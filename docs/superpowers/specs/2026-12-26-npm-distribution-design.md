@@ -143,7 +143,7 @@ projects:
 
 - `image` の項目をなくし、省略できる `dockerfile` を加える
 - `dockerfile` の相対パスは、設定ファイルのあるディレクトリから数える
-- ほかの項目は今と同じく必須にし、`init` が標準の値を書き込む
+- ほかの項目は今と同じく必須にし、`init` が標準の値を書き込む。ただし、あとから加えた `projectSearch` は省略でき、`init` も書き込まない（[過去の課題とドキュメントを調べられるようにする設計](2026-12-27-project-search-design.md)）
 
 標準の値を設定ファイルに書いておくのは、利用料や時間の上限を、ユーザーが見て変えられるようにするためである。
 
@@ -444,6 +444,7 @@ RUN apt-get update \
 - `/work/repo` のリポジトリで作業し、変更をコミットする
 - `/work/materials` の資料を読ませ、共通ルールをシステムプロンプトに入れる
 - `/work/requests` と `/work/responses` を使う MCP のサーバーを、ハーネスに登録する
+- 環境変数の `PROJECT_SEARCH` が `true` なら、`search_project` と `read_project` のツールと、調べることについての共通ルールを加える
 - 環境変数の `LLM_API_KEY` を使い、利用料を `LLM_BUDGET_USD` までに抑える
 - 終わったら0、利用料の上限に達したら10、失敗したらそれ以外の終了コードを返す
 

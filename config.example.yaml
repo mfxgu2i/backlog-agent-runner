@@ -14,3 +14,4 @@ projects:
     targetBranch: staging
     dockerfile: proj/Dockerfile
     verify: npm ci && npm run build && npm run check
+    projectSearch: true
