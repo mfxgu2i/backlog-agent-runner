@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, mock, test } from 'node:test';
-import { RequestLog } from '../../src/daemon/request-log.ts';
+import { removeOldLogs, RequestLog, timestamp } from '../../src/daemon/request-log.ts';
 
 const KEY = 'sk-test-0123456789';
 let root: string;
@@ -68,4 +68,13 @@ test('書けなければ、例外にせず、最初の1回だけ標準エラー�
   assert.equal(printed.mock.callCount(), 1);
   assert.match(String(printed.mock.calls[0]?.arguments[0]), /^ログに書けません: ENOENT/);
   printed.mock.restore();
+});
+
+test('始めてから90日を過ぎた依頼のログだけを消し、ほかのファイルは残す', async () => {
+  const now = new Date('2026-04-01T00:00:00.000Z');
+  const daysAgo = (days: number) => timestamp(new Date(now.getTime() - days * 24 * 60 * 60 * 1000));
+  const kept = [`PROJ-2-${daysAgo(90)}.log`, `PROJ-3-${daysAgo(0)}.log`, 'service.log', `${daysAgo(100)}.log`, `PROJ-4-${daysAgo(100)}.txt`];
+  for (const name of [`PROJ-1-${daysAgo(91)}.log`, `A_B1-10-${daysAgo(400)}.log`, ...kept]) await writeFile(join(root, name), '');
+  await removeOldLogs(root, now);
+  assert.deepEqual((await readdir(root)).sort(), kept.sort());
 });

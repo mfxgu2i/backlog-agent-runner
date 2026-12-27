@@ -210,6 +210,25 @@ test('担当者を外せなければ、片付けを済ませたうえで、繰�
   assert.deepEqual(await readdir(join(dataDir, 'logs')), ['old.log']);
 });
 
+for (const [name, isRemovable] of [
+  ['消してから作業を始める', true], ['消せなくても、理由を出して作業を始める', false],
+] as const) {
+  test(`古い依頼のログを${name}`, async () => {
+    const old = join(dataDir, 'logs', 'PROJ-1-20200101T000000000Z.log');
+    await mkdir(isRemovable ? join(dataDir, 'logs') : old, { recursive: true });
+    if (isRemovable) await writeFile(old, '');
+    const { daemon, closed, output, stop } = await startWorkingDaemon();
+    try {
+      assert.equal(await exists(old), !isRemovable);
+      daemon.kill('SIGTERM');
+      await closed;
+      assert.equal(/古いログを消せませんでした/.test(await output), !isRemovable);
+    } finally {
+      await stop();
+    }
+  });
+}
+
 function spawnDaemon() {
   const script = `import { start } from ${JSON.stringify(mainPath)};
     await start({ ...JSON.parse(process.argv[1]), env: process.env });`;

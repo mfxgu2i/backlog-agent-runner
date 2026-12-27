@@ -15,7 +15,7 @@ import { stripControlCharacters } from './output-text.ts';
 import type { IssueRequest, Outcome, Steps, Workspace } from './process-issue.ts';
 import { writePullRequests } from './pull-requests.ts';
 import { removeTree } from './remove-tree.ts';
-import { RequestLog } from './request-log.ts';
+import { RequestLog, timestamp } from './request-log.ts';
 import { hideSecret } from './secret.ts';
 import { findUncommitted } from './uncommitted.ts';
 import { verify } from './verify.ts';
@@ -23,8 +23,6 @@ import { verify } from './verify.ts';
 const SCAN_INTERVAL_MS = 1000;
 const MINUTE_MS = 60_000;
 const KINDS_WITH_AGENT_REPLY: Outcome['kind'][] = ['pullRequest', 'noChange', 'question'];
-
-const timestamp = () => new Date().toISOString().replace(/[-:.]/g, '');
 
 async function runUntilAccepted(
   inbox: RequestInbox, options: ContainerOptions, watch: { isCancelled(): Promise<boolean>; intervalMs: number },
@@ -68,7 +66,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
 
   return {
     createWorkspace({ issue }) {
-      const name = `${issue.issueKey}-${timestamp()}`;
+      const name = `${issue.issueKey}-${timestamp(new Date())}`;
       const directory = join(config.dataDir, 'work', name);
       return {
         directory,

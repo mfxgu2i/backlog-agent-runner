@@ -14,6 +14,7 @@ import { findNext, runLoop } from './loop.ts';
 import { NO_REQUESTER_COMMENT } from './messages.ts';
 import { processIssue } from './process-issue.ts';
 import { removeTree } from './remove-tree.ts';
+import { removeOldLogs } from './request-log.ts';
 import { assertNotRoot, loadSettings } from './settings.ts';
 import { clearCurrentIssue, clearReady, writeCurrentIssue, writeReady } from './state-files.ts';
 import { createSteps } from './steps.ts';
@@ -85,7 +86,8 @@ export async function start({ directory, env, backlogBaseUrl, pollSeconds }: {
   const { stopping, finishBeforeExit } = stopOnSignal(git, label);
   await removeLeftoverContainers(label);
   const work = join(config.dataDir, 'work');
-  for (const each of [work, join(config.dataDir, 'logs')]) await mkdir(each, { recursive: true });
+  const logs = join(config.dataDir, 'logs');
+  for (const each of [work, logs]) await mkdir(each, { recursive: true });
   for (const name of await readdir(work)) await removeTree(join(work, name));
 
   await reportInterrupted({ client, ai, directory, log: (message) => logger.warn('work', message) });
@@ -102,6 +104,8 @@ export async function start({ directory, env, backlogBaseUrl, pollSeconds }: {
     async work(request) {
       logger.info('work', `${request.issue.issueKey} の作業を開始します`);
       await assertImageExists(images.get(request.project.key)!);
+      await removeOldLogs(logs, new Date()).catch((error: unknown) =>
+        logger.warn('log', `古いログを消せませんでした: ${messageOf(error)}`));
       await finishBeforeExit(async () => {
         await writeCurrentIssue(directory, request.issue.issueKey);
         await processIssue(request, {
