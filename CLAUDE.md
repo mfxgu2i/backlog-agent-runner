@@ -1,6 +1,6 @@
 # backlog-agent-runner
 
-Backlog の課題で AI アカウントに依頼されたタスクを受け取り、エージェントに作業させて、Backlog Git を更新する実行環境。
+Backlog の課題でエージェント用アカウントに依頼されたタスクを受け取り、エージェントに作業させて、Backlog Git を更新する実行環境。
 目的と設計の方針は `IDEA.md` に書いてある。
 `IDEA.md` は構想の段階の文書で、`docs/decisions/` の決定記録と食い違うときは決定記録を優先する。
 

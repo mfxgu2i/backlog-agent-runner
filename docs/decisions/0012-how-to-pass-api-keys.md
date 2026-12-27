@@ -8,7 +8,7 @@ date: 2026-12-26
 
 ## 背景
 
-常駐プロセスは、AI アカウントの Backlog の API キーと、LLM の API キーを使う。
+常駐プロセスは、エージェント用アカウントの Backlog の API キーと、LLM の API キーを使う。
 このうち何をコンテナに渡すかは、[0005 の決定](0005-no-backlog-credentials-in-container.md)で決めている。
 ここで決めるのは、API キーをどこに保存し、常駐プロセスにどう渡すかである。
 
