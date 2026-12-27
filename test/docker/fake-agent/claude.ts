@@ -17,13 +17,19 @@ function finish(subtype: string, isError: boolean): void {
   console.log(JSON.stringify({ type: 'result', subtype, is_error: isError }));
 }
 
+async function connectAndStart(): Promise<Client> {
+  const client = await connect();
+  await call(client, 'start', {});
+  return client;
+}
+
 async function connect(): Promise<Client> {
   const { mcpServers } = JSON.parse(await readFile(values['mcp-config'] as string, 'utf8'));
   const [server] = Object.values(mcpServers) as [{ command: string; args: string[] }];
   const client = new Client({ name: 'fake-claude', version: '0.0.0' });
   await client.connect(new StdioClientTransport(server));
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['ask', 'submit']);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['ask', 'start', 'submit']);
   return client;
 }
 
@@ -76,7 +82,7 @@ const scenarios: Record<string, () => Promise<void>> = {
   async submit() {
     console.log(`キーは ${llmKey}`);
     console.error(`キーは ${llmKey}`);
-    const client = await connect();
+    const client = await connectAndStart();
     await commit();
     await call(client, 'submit', {
       title: `件名 ${llmKey}`, description: `説明 ${llmKey}`, report: `作業しました。${llmKey}`,
@@ -84,7 +90,7 @@ const scenarios: Record<string, () => Promise<void>> = {
     await client.close();
   },
   async commitKey() {
-    const client = await connect();
+    const client = await connectAndStart();
     await commit();
     await writeFile('settings.json', JSON.stringify({ apiKey: llmKey }));
     execFileSync('git', ['add', 'settings.json']);
@@ -96,17 +102,32 @@ const scenarios: Record<string, () => Promise<void>> = {
   },
   async ask() {
     const client = await connect();
-    await commit();
     await call(client, 'ask', { question: '祝日も同じですか。' });
     await client.close();
   },
-  async noCommit() {
+  async askAfterStart() {
+    const client = await connectAndStart();
+    await commit();
+    await call(client, 'ask', { question: '画像も差し替えますか。' });
+    await client.close();
+  },
+  async submitBeforeStart() {
     const client = await connect();
+    await commit();
+    const rejected = await client.callTool({ name: 'submit', arguments: submission });
+    assert.ok(rejected.isError, '着手を伝えていないのに受け付けられました');
+    assert.match(JSON.stringify(rejected.content), /start/);
+    await call(client, 'start', {});
+    await call(client, 'submit', submission);
+    await client.close();
+  },
+  async noCommit() {
+    const client = await connectAndStart();
     await call(client, 'submit', submission);
     await client.close();
   },
   async forgetCommitThenSubmit() {
-    const client = await connect();
+    const client = await connectAndStart();
     await commit();
     await writeFile('忘れた変更.txt', '');
     const rejected = await client.callTool({ name: 'submit', arguments: submission });
@@ -118,14 +139,14 @@ const scenarios: Record<string, () => Promise<void>> = {
     await client.close();
   },
   async invalidThenSubmit() {
-    const client = await connect();
+    const client = await connectAndStart();
     await commit();
     await rejectedWithoutTitle(client);
     await call(client, 'submit', submission);
     await client.close();
   },
   async commitAfterSubmit() {
-    const client = await connect();
+    const client = await connectAndStart();
     await commit();
     await call(client, 'submit', submission);
     await sleep(2000);
@@ -133,6 +154,7 @@ const scenarios: Record<string, () => Promise<void>> = {
     await runForever();
   },
   async endless() {
+    await connectAndStart();
     console.log('終わらない作業を始めます');
     await runForever();
   },

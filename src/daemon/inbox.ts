@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { open, readdir, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { requestSchema, type AgentRequest, type AgentResponse } from '../shared/exchange.ts';
+import { requestSchema, type AgentRequest, type AgentResponse, type ResultRequest } from '../shared/exchange.ts';
 import { messageOf } from './error-message.ts';
 import { replaceFile } from './files.ts';
 
@@ -11,21 +11,25 @@ const MAX_BYTES = 256 * 1024;
 const MAX_REQUESTS = 100;
 const japanese = z.locales.ja().localeError;
 
-type FindProblem = (request: AgentRequest) => Promise<string | undefined>;
+type Handlers = {
+  start(): Promise<string | undefined>;
+  findProblem(request: ResultRequest): Promise<string | undefined>;
+};
 type Parsed = { request: AgentRequest } | { problem: string };
 
 export class RequestInbox {
   #directories: { requests: string; responses: string };
-  #findProblem: FindProblem;
+  #handlers: Handlers;
+  #started = false;
   #seen = new Set<string>();
-  #accepted: AgentRequest | undefined;
+  #accepted: ResultRequest | undefined;
 
-  constructor(directories: { requests: string; responses: string }, findProblem: FindProblem) {
+  constructor(directories: { requests: string; responses: string }, handlers: Handlers) {
     this.#directories = directories;
-    this.#findProblem = findProblem;
+    this.#handlers = handlers;
   }
 
-  get accepted(): AgentRequest | undefined {
+  get accepted(): ResultRequest | undefined {
     return this.#accepted;
   }
 
@@ -44,10 +48,24 @@ export class RequestInbox {
     if (this.#accepted) {
       return { accepted: false, message: 'すでに別の要求を受け付けています。作業を終えてください。' };
     }
-    const problem = await this.#findProblem(parsed.request);
+    const { request } = parsed;
+    if (request.tool === 'start') return this.#start();
+    if (request.tool === 'submit' && !this.#started) {
+      return { accepted: false, message: '着手をまだ伝えていません。先に start を呼んでから、もう一度 submit を呼んでください。' };
+    }
+    const problem = await this.#handlers.findProblem(request);
     if (problem !== undefined) return { accepted: false, message: problem };
-    this.#accepted = parsed.request;
+    this.#accepted = request;
     return { accepted: true, message: '受け付けました。作業を終えてください。' };
+  }
+
+  async #start(): Promise<AgentResponse> {
+    if (!this.#started) {
+      const problem = await this.#handlers.start();
+      if (problem !== undefined) return { accepted: false, message: problem };
+      this.#started = true;
+    }
+    return { accepted: true, message: '着手を課題に知らせました。作業を進めてください。' };
   }
 
   #respond(name: string, response: AgentResponse): Promise<void> {

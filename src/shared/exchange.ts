@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
+export type StartRequest = { tool: 'start'; arguments: Record<string, never> };
 export type SubmitRequest = {
   tool: 'submit';
   arguments: { title: string; description: string; report: string };
 };
 export type AskRequest = { tool: 'ask'; arguments: { question: string } };
-export type AgentRequest = SubmitRequest | AskRequest;
+export type ResultRequest = SubmitRequest | AskRequest;
+export type AgentRequest = StartRequest | ResultRequest;
 export type AgentResponse = { accepted: boolean; message: string };
 
 const text = z.string().regex(/\S/, '空白以外の文字を含めてください');
@@ -25,11 +27,16 @@ const askShape = {
 };
 
 export const requestSchema: z.ZodType<AgentRequest> = z.discriminatedUnion('tool', [
+  z.strictObject({ tool: z.literal('start'), arguments: z.strictObject({}) }),
   z.strictObject({ tool: z.literal('submit'), arguments: z.strictObject(submitShape) }),
   z.strictObject({ tool: z.literal('ask'), arguments: z.strictObject(askShape) }),
 ]);
 
 export const tools: Record<AgentRequest['tool'], { description: string; inputSchema: z.ZodRawShape }> = {
+  start: {
+    description: '資料とリポジトリを読んで依頼の内容を確認し、進められると判断したら、コードを変える前に1回だけ呼ぶ。課題が「処理中」になり、作業を始めたことが依頼者に伝わる。決められないことがあれば、呼ばずに ask を使う。受け付けられたら作業を続ける。',
+    inputSchema: {},
+  },
   submit: {
     description: '依頼された作業が終わり、変更をすべてコミットしたあとに、1回だけ呼ぶ。受け付けられたら作業を終える。',
     inputSchema: submitShape,

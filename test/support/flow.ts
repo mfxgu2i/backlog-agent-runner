@@ -153,12 +153,12 @@ export async function setUp(
 
 export type Scenario = Awaited<ReturnType<typeof setUp>>;
 
-export async function runOnce(scenario: Scenario, target: Issue): Promise<string> {
+export async function runOnce(scenario: Scenario, target: Issue, { starts = true } = {}): Promise<string> {
   scenario.startDaemon();
   await scenario.finished(target);
   await scenario.assertNothingLeft();
-  const [started, reported, ...rest] = scenario.backlog.updates;
-  assert.deepEqual(started, { comment: START_COMMENT, statusId: '2' }, await scenario.context());
+  const [reported, ...rest] = starts ? scenario.backlog.updates.slice(1) : scenario.backlog.updates;
+  if (starts) assert.deepEqual(scenario.backlog.updates[0], { comment: START_COMMENT, statusId: '2' }, await scenario.context());
   assert.equal(reported?.assigneeId, String(requester.id));
   assert.deepEqual(rest, []);
   return reported.comment!;

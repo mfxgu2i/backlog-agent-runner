@@ -143,13 +143,35 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     await assertNoPullRequest(scenario);
   });
 
-  test('ask すると、ブランチも PR も作らず、質問を報告する', async (t) => {
+  test('着手を伝えずに ask すると、課題を処理中にせず、ブランチも PR も作らずに、質問を報告する', async (t) => {
     const scenario = await setUp(t);
+    const target = scenario.assignedIssue('ask');
 
-    const reported = await runOnce(scenario, scenario.assignedIssue('ask'));
+    const reported = await runOnce(scenario, target, { starts: false });
+
+    assert.equal(target.status.id, 1);
 
     assert.match(reported, /^確認したいことがあります。[\s\S]*祝日も同じですか。$/);
     await assertNoPullRequest(scenario);
+  });
+
+  test('着手したあとに ask すると、課題は処理中のまま、変更を push せずに質問を報告する', async (t) => {
+    const scenario = await setUp(t);
+    const target = scenario.assignedIssue('askAfterStart');
+
+    const reported = await runOnce(scenario, target);
+
+    assert.equal(target.status.id, 2);
+    assert.match(reported, /画像も差し替えますか。$/);
+    await assertNoPullRequest(scenario);
+  });
+
+  test('着手を伝えずに submit すると断り、着手を伝えてから出し直すと、PR ができる', async (t) => {
+    const scenario = await setUp(t);
+
+    await runOnce(scenario, scenario.assignedIssue('submitBeforeStart'));
+
+    assert.equal(scenario.pullRequestPosts().length, 1, await scenario.context());
   });
 
   test('コミットせずに submit すると、PR を作らず、変更がなかったことを報告する', async (t) => {
@@ -215,7 +237,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
   test('利用料の上限に達すると、そのことを報告する', async (t) => {
     const scenario = await setUp(t);
 
-    const reported = await runOnce(scenario, scenario.assignedIssue('budget'));
+    const reported = await runOnce(scenario, scenario.assignedIssue('budget'), { starts: false });
 
     assert.match(reported, /^作業で失敗した[\s\S]*利用料が上限の5ドルに達しました。/);
     await assertNoPullRequest(scenario);
@@ -255,7 +277,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.match(scenario.output(), /PATCH \/api\/v2\/issues\/\S+ が 500 を返しました/);
     assert.equal(scenario.output().split(`${target.issueKey} の作業を開始します`).length - 1, 1);
     assert.equal((await scenario.logNames()).length, 1);
-    assert.equal(scenario.backlog.requests.filter((request) => request.method === 'PATCH').length, 2);
+    assert.equal(scenario.backlog.requests.filter((request) => request.method === 'PATCH').length, 1);
     assert.equal(target.assignee?.id, scenario.ai.id);
 
     scenario.startDaemon();

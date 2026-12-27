@@ -57,6 +57,10 @@ if (command === 'start') {
     fs.writeFileSync(mounts['/work/requests'] + '/' + name, JSON.stringify(body));
     return mounts['/work/responses'] + '/' + name;
   };
+  const responded = async (response) => {
+    while (!fs.existsSync(response)) await sleep(20);
+  };
+  const start = () => responded(request({ tool: 'start', arguments: {} }, '00000000-0000-4000-8000-000000000000.json'));
   ${behavior}
 }
 `;
@@ -70,7 +74,7 @@ const working = `
   });
   git('add', 'added.txt');
   git('commit', '--quiet', '-m', 'agent');
-  request(${JSON.stringify({ tool: 'submit', arguments: submitted })});
+  start().then(() => request(${JSON.stringify({ tool: 'submit', arguments: submitted })}));
   setInterval(() => {}, 1000);
 `;
 
@@ -181,8 +185,10 @@ test('準備から後片付けまでを、部品をつないで進める', async
   });
 
   await steps.report(request, workspace, { kind: 'pullRequest', ...opened, report: `報告 ${KEY}` });
-  assert.equal(backlog.updates[0]?.assigneeId, '20');
-  assert.match(backlog.updates[0]?.comment ?? '', /報告 \*\*\*/);
+  const [started, reported] = backlog.updates;
+  assert.deepEqual(started, { comment: START_COMMENT, statusId: '2' });
+  assert.equal(reported?.assigneeId, '20');
+  assert.match(reported?.comment ?? '', /報告 \*\*\*/);
   await steps.discard(workspace);
   assert.deepEqual(await readdir(join(dataDir, 'work')), []);
 
@@ -249,9 +255,9 @@ test('統合先のブランチがなければ、エージェントを動かさ�
   request.project = { ...request.project, targetBranch: 'stagign' };
   await processIssue(request, steps, config.limits, new AbortController().signal);
   assert.deepEqual(await readdir(binDir), ['docker']);
-  assert.equal(backlog.updates.length, 2);
-  assert.match(backlog.updates[1]?.comment ?? '', /^準備で失敗した[\s\S]*Backlog Git に stagign ブランチがありません。/);
-  assert.equal(backlog.updates[1]?.assigneeId, '20');
+  assert.equal(backlog.updates.length, 1);
+  assert.match(backlog.updates[0]?.comment ?? '', /^準備で失敗した[\s\S]*Backlog Git に stagign ブランチがありません。/);
+  assert.equal(backlog.updates[0]?.assigneeId, '20');
   assert.deepEqual(await readdir(join(dataDir, 'work')), []);
 });
 
@@ -283,7 +289,7 @@ test('断った要求では、コンテナを止めない', { timeout: 20_000 },
     (async () => {
       for (const name of ['1', '2'].map((each) => each.repeat(8) + '-1111-4111-8111-111111111111.json')) {
         const response = request({ tool: 'ask', arguments: {} }, name);
-        while (!fs.existsSync(response)) await sleep(20);
+        await responded(response);
       }
       process.exit(3);
     })();
@@ -299,8 +305,8 @@ test('コミットし忘れた変更があれば submit を断り、コミット
       const git = (...rest) => execFileSync('git', ['-C', mounts['/work/repo'], ...rest], { env });
       const submit = ${JSON.stringify({ tool: 'submit', arguments: submitted })};
       fs.writeFileSync(mounts['/work/repo'] + '/forgotten.txt', '');
-      const response = request(submit, '11111111-1111-4111-8111-111111111111.json');
-      while (!fs.existsSync(response)) await sleep(20);
+      await start();
+      await responded(request(submit, '11111111-1111-4111-8111-111111111111.json'));
       git('add', 'forgotten.txt');
       git('commit', '--quiet', '-m', 'agent');
       request(submit, '22222222-2222-4222-8222-222222222222.json');
@@ -309,7 +315,7 @@ test('コミットし忘れた変更があれば submit を断り、コミット
   `);
   const { accepted } = await steps.runAgent(request, workspace);
   assert.deepEqual(accepted, { tool: 'submit', arguments: submitted });
-  const [first, second] = await Promise.all((await readdir(workspace.responses)).sort().map(async (name) =>
+  const [, first, second] = await Promise.all((await readdir(workspace.responses)).sort().map(async (name) =>
     JSON.parse(await readFile(join(workspace.responses, name), 'utf8'))));
   assert.equal(first.accepted, false);
   assert.match(first.message, /^\?\? forgotten\.txt$/m);
@@ -403,9 +409,40 @@ test('コメントを取得できずに報告できなくても、結果はロ�
   assert.match(await readLog(), /結果: [^]*質問/);
 });
 
-test('着手を知らせるコメントを付けて、状態を処理中にする', async () => {
-  await steps.announceStart(request);
+test('着手を伝えられたら、課題を処理中にしてコメントし、作業を続けさせる', { timeout: 20_000 }, async () => {
+  const { workspace } = await prepare();
+  assert.deepEqual(backlog.updates, []);
+  await useDocker('start().then(() => process.exit(3));');
+  const run = await steps.runAgent(request, workspace);
+  assert.deepEqual(run, { accepted: undefined, exitCode: 3, timedOut: false, cancelled: false });
   assert.deepEqual(backlog.updates, [{ comment: START_COMMENT, statusId: '2' }]);
+  assert.match(await readLog(), /Z 着手を課題に知らせました\n/);
+});
+
+test('着手を伝えずに質問すれば、課題の状態を変えない', async () => {
+  const { workspace } = await prepare();
+  await useDocker(`request({ tool: 'ask', arguments: { question: '質問' } }); setInterval(() => {}, 1000);`);
+  await steps.runAgent(request, workspace);
+  assert.deepEqual(backlog.updates, []);
+});
+
+for (const [name, change] of [['担当者が変わって', () => reassign()], ['課題が完了して', () => close()]] as const) {
+  test(`着手を伝えられたときに${name}いれば、処理中にせず、次の間隔を待たずにコンテナを止める`, { timeout: 20_000 }, async () => {
+    const { workspace } = await prepare();
+    await useDocker('start(); setInterval(() => {}, 1000);');
+    change();
+    const run = await steps.runAgent(request, workspace);
+    assert.deepEqual(run, { accepted: undefined, exitCode: undefined, timedOut: false, cancelled: true });
+    assert.deepEqual(backlog.updates, []);
+  });
+}
+
+test('着手を課題に知らせられなければ、コンテナを止めてから失敗する', { timeout: 20_000 }, async () => {
+  const { workspace } = await prepare();
+  await useDocker('start(); setInterval(() => {}, 1000);');
+  backlog.failNext(500, undefined, { method: 'PATCH', path: /\/issues\/PROJ-1$/ });
+  await assert.rejects(steps.runAgent(request, workspace), /500/);
+  await assert.rejects(readFile(join(binDir, 'work-pid')), { code: 'ENOENT' });
 });
 
 test('報告に失敗したら例外を投げる', async () => {

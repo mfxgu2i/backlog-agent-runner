@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { removeContainersBeforeExit } from '../../src/daemon/container.ts';
 import { baseImage } from '../../src/daemon/images.ts';
-import { INTERRUPTED_COMMENT, START_COMMENT } from '../../src/daemon/messages.ts';
+import { INTERRUPTED_COMMENT } from '../../src/daemon/messages.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { readCurrentIssue, writeCurrentIssue } from '../../src/daemon/state-files.ts';
 import { start } from '../../src/daemon/main.ts';
@@ -260,7 +260,7 @@ const removalCalls = [
 ];
 const comments = () => backlog.updates.map(({ comment }) => comment);
 async function assertInterruptionReported(): Promise<void> {
-  assert.deepEqual(comments(), [START_COMMENT, INTERRUPTED_COMMENT]);
+  assert.deepEqual(comments(), [INTERRUPTED_COMMENT]);
   assert.equal(backlog.issues[0]!.assignee?.id, requester.id);
   assert.equal(await readCurrentIssue(root), undefined);
   assert.deepEqual(await readdir(join(dataDir, 'work')), []);
@@ -465,7 +465,7 @@ esac
   backlog.issues = [issue({ createdUser: requester })];
   mock.method(console, 'error', () => {});
   await assert.rejects(run(), /コンテナ \S+ を消せません/);
-  assert.equal(backlog.updates.length, 2);
+  assert.equal(backlog.updates.length, 1);
   assert.equal(await readCurrentIssue(root), undefined);
 });
 

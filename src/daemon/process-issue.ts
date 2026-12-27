@@ -1,4 +1,4 @@
-import type { AgentRequest, SubmitRequest } from '../shared/exchange.ts';
+import type { ResultRequest, SubmitRequest } from '../shared/exchange.ts';
 import type { Comment, Issue, TextFormat, User } from './backlog.ts';
 import type { Config, ProjectConfig } from './config.ts';
 import { ContainerNotRemovedError } from './container.ts';
@@ -24,11 +24,10 @@ export type Outcome =
   | { kind: 'interrupted' }
   | { kind: 'failure'; stage: Stage; reason: string };
 type AgentRun = {
-  accepted: AgentRequest | undefined; exitCode: number | undefined; timedOut: boolean; cancelled: boolean;
+  accepted: ResultRequest | undefined; exitCode: number | undefined; timedOut: boolean; cancelled: boolean;
 };
 export type Steps = {
   createWorkspace(request: IssueRequest): Workspace;
-  announceStart(request: IssueRequest): Promise<void>;
   prepare(request: IssueRequest, workspace: Workspace): Promise<Origin>;
   runAgent(request: IssueRequest, workspace: Workspace): Promise<AgentRun>;
   importCommits(
@@ -69,7 +68,6 @@ async function work(
   enter: (stage: Stage) => void,
 ): Promise<Outcome> {
   enter('準備');
-  await steps.announceStart(request);
   const origin = await steps.prepare(request, workspace);
 
   enter('作業');

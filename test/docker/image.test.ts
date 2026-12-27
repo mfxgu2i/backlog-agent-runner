@@ -97,8 +97,8 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
     assert.match(await dockerRun(['claude', '--version']), /2\.1\.358/);
   });
 
-  test('MCP の設定からサーバーが起動し、2つのツールを返す', async () => {
-    assert.deepEqual(await listToolsInContainer(), ['ask', 'submit']);
+  test('MCP の設定からサーバーが起動し、3つのツールを返す', async () => {
+    assert.deepEqual(await listToolsInContainer(), ['ask', 'start', 'submit']);
   });
 
   test('run-agent が共通ルールを渡して Claude Code を動かし、終了コードを返す', async () => {
@@ -140,7 +140,7 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
     const script = 'mkdir -p /tmp/work/repo && AGENT_WORK_DIR=/tmp/work LLM_BUDGET_USD=5 run-agent';
     await assert.rejects(dockerRun(['node', '--version'], options), { code: 99 });
     await assert.rejects(dockerRun(['sh', '-c', script], options), { code: 10 });
-    assert.deepEqual(await listToolsInContainer(options), ['ask', 'submit']);
+    assert.deepEqual(await listToolsInContainer(options), ['ask', 'start', 'submit']);
   });
 
   test('Node.js の見本で、版が変わり、npm ci が HOME に残したファイルを、エージェントが書き換えられる', async (t) => {

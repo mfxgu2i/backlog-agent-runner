@@ -28,7 +28,6 @@ function fakeSteps(overrides: Partial<Steps> = {}): Steps & { calls: string[]; r
   const reported: Outcome[] = [];
   const steps: Steps = {
     createWorkspace: () => workspace,
-    announceStart: async () => {},
     prepare: async () => origin,
     runAgent: async () => ({ accepted: submit, exitCode: 0, timedOut: false, cancelled: false }),
     importCommits: async () => ({ commit: 'c', hasNewCommits: true }),
@@ -58,7 +57,7 @@ function failureReason(steps: { reported: Outcome[] }): string {
 test('段階を順に進めて、始まりをログに書き、PR を報告する', async () => {
   const steps = fakeSteps();
   await processIssue(request, steps, limits, running);
-  assert.deepEqual(steps.calls, ['announceStart', 'prepare', 'runAgent', 'importCommits', 'verify', 'isCancelled', 'push', 'openPullRequest', 'report', 'discard']);
+  assert.deepEqual(steps.calls, ['prepare', 'runAgent', 'importCommits', 'verify', 'isCancelled', 'push', 'openPullRequest', 'report', 'discard']);
   assert.deepEqual(logged, ['準備', '作業', '取り込み', '検証', 'push', 'PR の作成か更新'].map((stage) => `${stage}: 開始`));
   assert.deepEqual(steps.reported, [{
     kind: 'pullRequest', url: 'url', change: 'created', report: '報告',
@@ -88,7 +87,7 @@ for (const [name, commit, isUnchanged, change] of [
 test('作業中に取り消されたら、取り込まずに報告する', async () => {
   const steps = fakeSteps({ runAgent: async () => ({ accepted: undefined, exitCode: undefined, timedOut: false, cancelled: true }) });
   await processIssue(request, steps, limits, running);
-  assert.deepEqual(steps.calls, ['announceStart', 'prepare', 'runAgent', 'report', 'discard']);
+  assert.deepEqual(steps.calls, ['prepare', 'runAgent', 'report', 'discard']);
   assert.deepEqual(steps.reported, [{ kind: 'cancelled' }]);
 });
 
@@ -102,7 +101,7 @@ test('検証のあとに取り消されていたら、push せずに報告する
 test('質問なら、取り込まずに報告する', async () => {
   const steps = fakeSteps({ runAgent: async () => ({ accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: 0, timedOut: false, cancelled: false }) });
   await processIssue(request, steps, limits, running);
-  assert.deepEqual(steps.calls, ['announceStart', 'prepare', 'runAgent', 'report', 'discard']);
+  assert.deepEqual(steps.calls, ['prepare', 'runAgent', 'report', 'discard']);
   assert.deepEqual(steps.reported, [{ kind: 'question', question: '質問' }]);
 });
 
@@ -118,7 +117,7 @@ const unchangedImport = async () => ({ commit: origin.startCommit, hasNewCommits
 test('今回の作業でコミットが増えず、閉じた PR しかなければ、検証も push もせずに、そのことを報告する', async () => {
   const steps = fakeSteps({ importCommits: unchangedImport, hasOnlyClosedPullRequests: async () => true });
   await processIssue(request, steps, limits, running);
-  assert.deepEqual(steps.calls, ['announceStart', 'prepare', 'runAgent', 'importCommits', 'hasOnlyClosedPullRequests', 'report', 'discard']);
+  assert.deepEqual(steps.calls, ['prepare', 'runAgent', 'importCommits', 'hasOnlyClosedPullRequests', 'report', 'discard']);
   assert.deepEqual(steps.reported, [{ kind: 'noChange', hasClosedPullRequest: true, report: '報告' }]);
 });
 
@@ -126,7 +125,7 @@ test('今回の作業でコミットが増えていなくても、閉じた PR �
   const steps = fakeSteps({ importCommits: unchangedImport });
   await processIssue(request, steps, limits, running);
   assert.deepEqual(steps.calls, [
-    'announceStart', 'prepare', 'runAgent', 'importCommits', 'hasOnlyClosedPullRequests', 'verify', 'isCancelled', 'push', 'openPullRequest', 'report', 'discard',
+    'prepare', 'runAgent', 'importCommits', 'hasOnlyClosedPullRequests', 'verify', 'isCancelled', 'push', 'openPullRequest', 'report', 'discard',
   ]);
 });
 
@@ -179,7 +178,7 @@ for (const [ending, pattern] of [
 }
 
 for (const [step, stage] of [
-  ['announceStart', '準備'], ['prepare', '準備'], ['runAgent', '作業'], ['importCommits', '取り込み'],
+  ['prepare', '準備'], ['runAgent', '作業'], ['importCommits', '取り込み'],
   ['verify', '検証'], ['isCancelled', 'push'], ['push', 'push'], ['openPullRequest', 'PR の作成か更新'],
 ] as const) {
   test(`${step} の例外を、${stage}の失敗として報告する`, async () => {

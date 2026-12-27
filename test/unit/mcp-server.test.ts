@@ -15,6 +15,7 @@ let root: string;
 let requests: string;
 let responses: string;
 let inbox: RequestInbox;
+let started: number;
 let client: Client;
 let scanning: AbortController;
 let scans: Promise<void>;
@@ -36,7 +37,14 @@ beforeEach(async () => {
   requests = join(root, 'requests');
   responses = join(root, 'responses');
   await Promise.all([requests, responses].map((directory) => mkdir(directory)));
-  inbox = new RequestInbox({ requests, responses }, async () => undefined);
+  started = 0;
+  inbox = new RequestInbox({ requests, responses }, {
+    async start() {
+      started += 1;
+      return undefined;
+    },
+    findProblem: async () => undefined,
+  });
   client = new Client({ name: 'test', version: '0.0.0' });
   await client.connect(
     new StdioClientTransport({ command: process.execPath, args: [server, requests, responses] }),
@@ -51,9 +59,9 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-test('submit と ask だけを見せる', async () => {
+test('start、submit、ask だけを見せる', async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['ask', 'submit']);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['ask', 'start', 'submit']);
 });
 
 test('要求を渡し、応答をツールの結果として返す', async () => {
@@ -63,7 +71,19 @@ test('要求を渡し、応答をツールの結果として返す', async () =>
   assert.deepEqual(result.content, [{ type: 'text', text: '受け付けました。作業を終えてください。' }]);
 });
 
+for (const [name, call] of [
+  ['引数を付けずに', { name: 'start' }], ['空の引数で', { name: 'start', arguments: {} }],
+] as const) {
+  test(`${name}着手を伝えられる`, async () => {
+    const result = await client.callTool(call);
+    assert.notEqual(result.isError, true, JSON.stringify(result.content));
+    assert.equal(started, 1);
+    assert.equal(inbox.accepted, undefined);
+  });
+}
+
 test('submit の引数をそのまま渡す', async () => {
+  await client.callTool({ name: 'start' });
   const request = { title: '件名', description: '説明', report: '報告' };
   await client.callTool({ name: 'submit', arguments: request });
   assert.deepEqual(inbox.accepted, { tool: 'submit', arguments: request });

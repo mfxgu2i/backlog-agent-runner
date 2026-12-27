@@ -7,24 +7,38 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { RequestInbox } from '../../src/daemon/inbox.ts';
+import type { ResultRequest } from '../../src/shared/exchange.ts';
 
 const submit = { tool: 'submit', arguments: { title: '件名', description: '説明', report: '報告' } };
+const start = { tool: 'start', arguments: {} };
 const A = '11111111-1111-4111-8111-111111111111.json';
 const B = '22222222-2222-4222-8222-222222222222.json';
+
+const START = '00000000-0000-4000-8000-000000000000.json';
 
 let root: string;
 let requests: string;
 let responses: string;
 let outside: string;
 let inbox: RequestInbox;
+let startResults: (string | undefined)[];
+let findProblem: (request: ResultRequest) => Promise<string | undefined>;
 
 beforeEach(async () => {
+  startResults = [];
+  findProblem = async () => undefined;
   root = await mkdtemp(join(tmpdir(), 'inbox-'));
   requests = join(root, 'requests');
   responses = join(root, 'responses');
   outside = join(root, 'outside');
   await Promise.all([requests, responses, outside].map((directory) => mkdir(directory)));
-  inbox = new RequestInbox({ requests, responses }, async () => undefined);
+  inbox = new RequestInbox({ requests, responses }, {
+    start: async () => startResults.shift(),
+    findProblem: (request) => findProblem(request),
+  });
+  await put(START, JSON.stringify(start));
+  await inbox.scan();
+  await Promise.all([requests, responses].map((directory) => rm(join(directory, START))));
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
@@ -61,10 +75,10 @@ test('空白だけの文字列は、項目の名前と理由を返して断る',
 test('形の正しい要求でも、問題があれば理由を返して断り、出し直しを受け付ける', async () => {
   const problems = ['コミットしていない変更があります。', undefined];
   const checked: unknown[] = [];
-  inbox = new RequestInbox({ requests, responses }, async (request) => {
+  findProblem = async (request) => {
     checked.push(request);
     return problems.shift();
-  });
+  };
   await put(A, JSON.stringify(submit));
   await inbox.scan();
   assert.equal(inbox.accepted, undefined);
@@ -73,6 +87,67 @@ test('形の正しい要求でも、問題があれば理由を返して断り�
   await inbox.scan();
   assert.deepEqual(inbox.accepted, submit);
   assert.deepEqual(checked, [submit, submit]);
+});
+
+function newInbox(start: () => Promise<string | undefined>): RequestInbox {
+  return new RequestInbox({ requests, responses }, { start, findProblem: async () => undefined });
+}
+
+test('着手を受け付けても結果とはみなさず、作業を続けるよう応答する', async () => {
+  let started = 0;
+  inbox = newInbox(async () => {
+    started += 1;
+    return undefined;
+  });
+  await put(A, JSON.stringify(start));
+  await inbox.scan();
+  assert.equal(started, 1);
+  assert.equal(inbox.accepted, undefined);
+  assert.deepEqual(await reply(A), { accepted: true, message: '着手を課題に知らせました。作業を進めてください。' });
+
+  await put(B, JSON.stringify(start));
+  await inbox.scan();
+  assert.equal(started, 1);
+  assert.equal((await reply(B)).accepted, true);
+});
+
+test('着手を断る理由があれば返し、着手したとはみなさない', async () => {
+  inbox = newInbox(async () => '取り消されました。');
+  await put(A, JSON.stringify(start));
+  await inbox.scan();
+  assert.deepEqual(await reply(A), { accepted: false, message: '取り消されました。' });
+  await put(B, JSON.stringify(submit));
+  await inbox.scan();
+  assert.equal(inbox.accepted, undefined);
+});
+
+test('着手を伝えていない submit は断り、着手を伝えたあとの submit を受け付ける', async () => {
+  inbox = newInbox(async () => undefined);
+  await put(A, JSON.stringify(submit));
+  await inbox.scan();
+  assert.equal(inbox.accepted, undefined);
+  const { accepted, message } = await reply(A);
+  assert.equal(accepted, false);
+  assert.match(message, /start/);
+  await put(START, JSON.stringify(start));
+  await inbox.scan();
+  await put(B, JSON.stringify(submit));
+  await inbox.scan();
+  assert.deepEqual(inbox.accepted, submit);
+});
+
+test('着手を伝えていなくても、質問は受け付ける', async () => {
+  inbox = newInbox(async () => undefined);
+  const ask = { tool: 'ask', arguments: { question: '質問' } };
+  await put(A, JSON.stringify(ask));
+  await inbox.scan();
+  assert.deepEqual(inbox.accepted, ask);
+});
+
+test('着手を課題に知らせられなければ例外を投げる', async () => {
+  inbox = newInbox(async () => { throw new Error('PATCH が 500 を返しました'); });
+  await put(A, JSON.stringify(start));
+  await assert.rejects(inbox.scan(), /500/);
 });
 
 test('2つ目の要求は断り、1つ目を結果として残す', async () => {
@@ -172,6 +247,7 @@ for (const [tool, field, limit] of [
 const numbered = (number: number) => `${String(number).padStart(8, '0')}-1111-4111-8111-111111111111.json`;
 
 test('1件の依頼で処理する要求は100件までで、超えたら例外を投げる', async () => {
+  inbox = newInbox(async () => undefined);
   for (let number = 0; number < 100; number += 1) await put(numbered(number), '{');
   await inbox.scan();
   await inbox.scan();

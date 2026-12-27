@@ -25,26 +25,26 @@ const MINUTE_MS = 60_000;
 const KINDS_WITH_AGENT_REPLY: Outcome['kind'][] = ['pullRequest', 'noChange', 'question'];
 
 async function runUntilAccepted(
-  inbox: RequestInbox, options: ContainerOptions, watch: { isCancelled(): Promise<boolean>; intervalMs: number },
-): Promise<ContainerResult & { cancelled: boolean }> {
+  inbox: RequestInbox, options: ContainerOptions,
+  watch: { isCancelled(): boolean; check(): Promise<void>; intervalMs: number },
+): Promise<ContainerResult> {
   const stop = new AbortController();
   const running = runContainer(options, stop.signal);
-  let cancelled = false;
   let nextCheck = Date.now() + watch.intervalMs;
   try {
     let hasEnded = false;
-    while (!hasEnded && !inbox.accepted && !cancelled) {
+    while (!hasEnded && !inbox.accepted && !watch.isCancelled()) {
       hasEnded = await Promise.race([running.then(() => true), sleep(SCAN_INTERVAL_MS, false)]);
       await inbox.scan();
-      if (hasEnded || inbox.accepted || Date.now() < nextCheck) continue;
-      cancelled = await watch.isCancelled();
+      if (hasEnded || inbox.accepted || watch.isCancelled() || Date.now() < nextCheck) continue;
+      await watch.check();
       nextCheck = Date.now() + watch.intervalMs;
     }
   } finally {
     stop.abort();
     await running;
   }
-  return { ...await running, cancelled };
+  return running;
 }
 
 export function createSteps({ client, git, config, images, ai, llmApiKey, label }: {
@@ -81,10 +81,6 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       };
     },
 
-    announceStart({ issue }) {
-      return client.commentAndStart(issue.issueKey, START_COMMENT);
-    },
-
     async prepare(request, { directory, repo, materials, requests, responses, branch }) {
       const { issue, project } = request;
       for (const each of [directory, repo, materials, requests, responses]) await mkdir(each);
@@ -104,14 +100,24 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
     },
 
     async runAgent(request, workspace) {
-      const inbox = new RequestInbox(workspace, async ({ tool }) => {
-        if (tool !== 'submit') return undefined;
-        workspace.log.line('コミットし忘れの確認: 開始');
-        return findUncommitted({
-          ...containerFor('check', request, workspace), repository: workspace.repo, branch: workspace.branch,
-        });
+      let cancelled = false;
+      const inbox = new RequestInbox(workspace, {
+        async start() {
+          cancelled = await isCancelled(request);
+          if (cancelled) return '依頼が取り消されました。作業を終えてください。';
+          await client.commentAndStart(request.issue.issueKey, START_COMMENT);
+          workspace.log.line('着手を課題に知らせました');
+          return undefined;
+        },
+        async findProblem({ tool }) {
+          if (tool !== 'submit') return undefined;
+          workspace.log.line('コミットし忘れの確認: 開始');
+          return findUncommitted({
+            ...containerFor('check', request, workspace), repository: workspace.repo, branch: workspace.branch,
+          });
+        },
       });
-      const { exitCode, timedOut, cancelled } = await runUntilAccepted(inbox, {
+      const { exitCode, timedOut } = await runUntilAccepted(inbox, {
         ...containerFor('work', request, workspace),
         command: ['run-agent'],
         mounts: [
@@ -132,10 +138,13 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         timeoutMs: config.limits.workMinutes * MINUTE_MS,
       }, {
         intervalMs: config.pollSeconds * 1000,
-        isCancelled: () => isCancelled(request).catch((error: unknown) => {
-          workspace.log.line(`課題を取得できませんでした: ${messageOf(error)}`);
-          return false;
-        }),
+        isCancelled: () => cancelled,
+        async check() {
+          cancelled = await isCancelled(request).catch((error: unknown) => {
+            workspace.log.line(`課題を取得できませんでした: ${messageOf(error)}`);
+            return false;
+          });
+        },
       });
       return { accepted: inbox.accepted, exitCode, timedOut, cancelled };
     },
