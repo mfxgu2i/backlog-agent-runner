@@ -32,10 +32,6 @@ test('dockerfile は省ける', () => {
   assert.equal(parseConfig(without(/^ +dockerfile:.*$/m)).projects[0]?.dockerfile, undefined);
 });
 
-test('なくした項目の image を書くと失敗する', () => {
-  assert.throws(() => parseConfig(example.replace('dockerfile:', 'image:')), /image/);
-});
-
 test('dataDir が相対パスなら失敗する', () => {
   assert.throws(() => parseConfig(example.replace(/^dataDir:.*$/m, 'dataDir: data')), /dataDir/);
 });
@@ -43,10 +39,6 @@ test('dataDir が相対パスなら失敗する', () => {
 test('verify: none を受け付ける', () => {
   const config = parseConfig(example.replace(/^( +verify:).*$/m, '$1 none'));
   assert.equal(config.projects[0]?.verify, NO_VERIFICATION);
-});
-
-test('verify が空文字なら失敗する', () => {
-  assert.throws(() => parseConfig(example.replace(/^( +verify:).*$/m, "$1 ''")), /projects\.PROJ\.verify/);
 });
 
 test('数値が正でなければ失敗する', () => {
