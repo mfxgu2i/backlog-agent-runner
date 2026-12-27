@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
-import { appendFile, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, readdir, readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const ATTACHMENTS = '/work/materials/attachments';
-const RESPONSE_WAIT_MS = 30_000;
 const llmKey = process.env.LLM_API_KEY!;
 
 const { values } = parseArgs({ options: { 'mcp-config': { type: 'string' } }, strict: false });
@@ -49,29 +48,6 @@ async function commit(): Promise<void> {
   await appendFile('work.txt', `${randomUUID()}\n`);
   execFileSync('git', ['add', 'seen.json', 'work.txt']);
   execFileSync('git', ['commit', '--quiet', '-m', 'work']);
-}
-
-async function rejectedWithoutTitle(client: Client): Promise<void> {
-  const args = { description: '説明', report: '報告', openItems: [] };
-  const relayed = await client.callTool({ name: 'submit', arguments: args });
-  assert.ok(relayed.isError, 'title のない呼び出しが断られていません');
-
-  const name = `${randomUUID()}.json`;
-  await writeFile(`/work/requests/${name}.tmp`, JSON.stringify({ tool: 'submit', arguments: args }));
-  await rename(`/work/requests/${name}.tmp`, `/work/requests/${name}`);
-  let response: string | undefined;
-  const deadline = Date.now() + RESPONSE_WAIT_MS;
-  while (response === undefined) {
-    assert.ok(Date.now() < deadline, `要求への応答を待っても届きません: /work/responses/${name}`);
-    await sleep(100);
-    response = await readFile(`/work/responses/${name}`, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-      return undefined;
-    });
-  }
-  const { accepted, message } = JSON.parse(response);
-  assert.equal(accepted, false);
-  assert.match(message, /title/);
 }
 
 const runForever = () => new Promise(() => setInterval(() => {}, 1000));
@@ -135,13 +111,6 @@ const scenarios: Record<string, () => Promise<void>> = {
     assert.match(JSON.stringify(rejected.content), /忘れた変更\.txt/);
     execFileSync('git', ['add', '忘れた変更.txt']);
     execFileSync('git', ['commit', '--quiet', '-m', 'forgotten']);
-    await call(client, 'submit', submission);
-    await client.close();
-  },
-  async invalidThenSubmit() {
-    const client = await connectAndStart();
-    await commit();
-    await rejectedWithoutTitle(client);
     await call(client, 'submit', submission);
     await client.close();
   },

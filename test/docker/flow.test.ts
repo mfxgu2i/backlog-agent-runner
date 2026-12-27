@@ -158,16 +158,6 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     await assertNoPullRequest(scenario);
   });
 
-  test('title のない要求のあとに正しく submit すると、PR ができる', async (t) => {
-    const scenario = await setUp(t);
-
-    const reported = await runOnce(scenario, scenario.assignedIssue('invalidThenSubmit'));
-
-    assert.match(reported, /^PR を作成しました。/, await scenario.context());
-    assert.equal(scenario.pullRequestPosts().length, 1);
-    assert.equal(scenario.pullRequestPosts()[0]!.body.summary, '件名');
-  });
-
   test('コミットし忘れた変更があると submit を断り、コミットしてから出し直すと、その変更も PR に入る', async (t) => {
     const scenario = await setUp(t);
     const target = scenario.assignedIssue('forgetCommitThenSubmit');

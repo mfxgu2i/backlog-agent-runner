@@ -98,6 +98,12 @@ test('断られたら、理由を付けてエラーとして返す', async () =>
   ]);
 });
 
+test('引数が足りなければ、項目の名前を付けてエラーとして返す', async () => {
+  const result = await client.callTool({ name: 'submit', arguments: { description: '説明', report: '報告', openItems: [] } });
+  assert.equal(result.isError, true);
+  assert.match(JSON.stringify(result.content), /title/);
+});
+
 test('応答が置かれるまで待ち、要求は書き終えた形だけを残す', async () => {
   await stopScanning();
   let settled = false;

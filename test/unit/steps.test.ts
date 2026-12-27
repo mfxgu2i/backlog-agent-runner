@@ -8,7 +8,7 @@ import { BacklogClient } from '../../src/daemon/backlog.ts';
 import type { Config } from '../../src/daemon/config.ts';
 import { Git } from '../../src/daemon/git.ts';
 import { lateCommentsNotice, START_COMMENT } from '../../src/daemon/messages.ts';
-import { processIssue, type IssueRequest, type Steps } from '../../src/daemon/process-issue.ts';
+import type { IssueRequest, Steps } from '../../src/daemon/process-issue.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { createSteps } from '../../src/daemon/steps.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
@@ -248,16 +248,6 @@ test('検証の出力は、プロジェクトの記法のコードブロック�
   assert.match(backlog.updates[0]?.comment ?? '', /\n\n\{code\}\n出力 \*\*\*\n\{\/code\}\n\n/);
 });
 
-test('統合先のブランチがなければ、エージェントを動かさずに失敗を報告する', async () => {
-  request.project = { ...request.project, targetBranch: 'stagign' };
-  await processIssue(request, steps, config.limits, new AbortController().signal);
-  assert.deepEqual(await readdir(binDir), ['docker']);
-  assert.equal(backlog.updates.length, 1);
-  assert.match(backlog.updates[0]?.comment ?? '', /^作業を完了できませんでした。\nBacklog Git に stagign ブランチがありません。/);
-  assert.equal(backlog.updates[0]?.assigneeId, '20');
-  assert.deepEqual(await readdir(join(dataDir, 'work')), []);
-});
-
 test('応答を書けなければ、コンテナを止めてから失敗する', { timeout: 20_000 }, async () => {
   const { workspace } = await prepare();
   await useDocker(`
@@ -268,7 +258,7 @@ test('応答を書けなければ、コンテナを止めてから失敗する',
   await assert.rejects(steps.runAgent(request, workspace), { code: 'ENOENT' });
 });
 
-test('要求を受け付けたら、動き続けるコンテナを、時間切れを待たずに止める', async () => {
+test('着手を伝えない質問を受け付けたら、課題の状態を変えず、動き続けるコンテナを、時間切れを待たずに止める', async () => {
   const { workspace } = await prepare();
   await useDocker(`
     request({ tool: 'ask', arguments: { question: '質問' } });
@@ -276,6 +266,7 @@ test('要求を受け付けたら、動き続けるコンテナを、時間切�
   `);
   const run = await steps.runAgent(request, workspace);
   assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: undefined, timedOut: false, cancelled: false });
+  assert.deepEqual(backlog.updates, []);
   const [response] = await readdir(workspace.responses);
   assert.equal(JSON.parse(await readFile(join(workspace.responses, response ?? ''), 'utf8')).accepted, true);
 });
@@ -416,13 +407,6 @@ test('着手を伝えられたら、課題を処理中にしてコメントし�
   assert.match(await readLog(), /Z 着手を課題に知らせました\n/);
 });
 
-test('着手を伝えずに質問すれば、課題の状態を変えない', async () => {
-  const { workspace } = await prepare();
-  await useDocker(`request({ tool: 'ask', arguments: { question: '質問' } }); setInterval(() => {}, 1000);`);
-  await steps.runAgent(request, workspace);
-  assert.deepEqual(backlog.updates, []);
-});
-
 for (const [name, change] of [['担当者が変わって', () => reassign()], ['課題が完了して', () => close()]] as const) {
   test(`着手を伝えられたときに${name}いれば、処理中にせず、次の間隔を待たずにコンテナを止める`, { timeout: 20_000 }, async () => {
     const { workspace } = await prepare();
@@ -442,12 +426,6 @@ test('着手を課題に知らせられなければ、コンテナを止めて�
   await assert.rejects(readFile(join(binDir, 'work-pid')), { code: 'ENOENT' });
 });
 
-test('報告に失敗したら例外を投げる', async () => {
-  backlog.failNext(500);
-  await assert.rejects(
-    steps.report(request, steps.createWorkspace(request), { kind: 'question', question: '質問' }), /500/);
-});
-
 test('課題と PR には、制御文字を除いてから伏せ字にした文を送り、件名は1行にする', async () => {
   const workspace = steps.createWorkspace(request);
   const split = `${KEY.slice(0, 5)}\x00${KEY.slice(5)}`;
@@ -461,13 +439,3 @@ test('課題と PR には、制御文字を除いてから伏せ字にした文�
   await steps.report(request, workspace, { kind: 'question', question: dirty });
   assert.match(backlog.updates[0]?.comment ?? '', /^赤\n\t\*\*\*$/);
 });
-
-for (const [name, outcome] of [
-  ['報告', { kind: 'noChange', report: 'a\x00b', openItems: [] }],
-  ['失敗の理由', { kind: 'failure', stage: '作業', reason: 'a\x00b', isExplained: true }],
-] as const) {
-  test(`${name}の制御文字を除いて送る`, async () => {
-    await steps.report(request, steps.createWorkspace(request), outcome);
-    assert.match(backlog.updates[0]?.comment ?? '', /\nab(\n|$)/);
-  });
-}

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import { inspect, promisify } from 'node:util';
+import { ExplainedError } from '../../src/daemon/error-message.ts';
 import { Git, RESULT_BRANCH } from '../../src/daemon/git.ts';
 import { commitFile, git as run } from '../support/git.ts';
 
@@ -134,8 +135,10 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
   ] as const) {
     test(`${name}のブランチがなければ、名前を付けて失敗する`, async (t) => {
       const { cloneForWork } = await createFixture(t);
-      await assert.rejects(cloneForWork('feature/PROJ-1', targetBranch, baseBranch), {
-        message: 'Backlog Git に feature ブランチがありません。\n私を管理しているユーザーに、baseBranch と targetBranch の設定を確かめるよう依頼してください。',
+      await assert.rejects(cloneForWork('feature/PROJ-1', targetBranch, baseBranch), (error) => {
+        assert.ok(error instanceof ExplainedError);
+        assert.equal(error.message, 'Backlog Git に feature ブランチがありません。\n私を管理しているユーザーに、baseBranch と targetBranch の設定を確かめるよう依頼してください。');
+        return true;
       });
     });
   }
