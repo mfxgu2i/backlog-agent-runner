@@ -6,7 +6,7 @@ const SCRIPT = `git clone --quiet --no-checkout /src/repo.git /tmp/verify \
 && cd /tmp/verify && git checkout --quiet "$VERIFY_COMMIT" && sh -c "$VERIFY_COMMAND"`;
 
 export type Verification =
-  | { kind: 'passed'; command: string }
+  | { kind: 'passed' }
   | { kind: 'skipped' }
   | { kind: 'failed'; command: string; timedOut: boolean; outputTail: string };
 
@@ -21,6 +21,6 @@ export async function verify({ command, bareDirectory, commit, ...container }: {
     env: { VERIFY_COMMIT: commit, VERIFY_COMMAND: command },
     network: 'bridge',
   });
-  if (exitCode === 0) return { kind: 'passed', command };
+  if (exitCode === 0) return { kind: 'passed' };
   return { kind: 'failed', command, timedOut, outputTail: tailOf(outputTail) };
 }

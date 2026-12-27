@@ -112,7 +112,7 @@ test('依頼者が分からないことを伝える', () => {
 });
 
 for (const [name, verification, result] of [
-  ['合格した', { kind: 'passed', command: 'npm test' }, '合格'], ['設定がない', { kind: 'skipped' }, 'なし'],
+  ['合格した', { kind: 'passed' }, '合格'], ['設定がない', { kind: 'skipped' }, 'なし'],
 ] as const) {
   test(`PR の説明の末尾に、自動検証に${name}ことと、関連する課題を付ける`, () => {
     const submitted = { title: '件名', description: '説明', report: '報告', openItems: [] };
