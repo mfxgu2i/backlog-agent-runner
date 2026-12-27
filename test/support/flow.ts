@@ -44,7 +44,7 @@ export async function setUp(
   await writeFile(join(directory, 'config.yaml'), JSON.stringify({
     backlog: { host: 'example.backlog.jp' },
     dataDir,
-    pollSeconds: 0.2,
+    pollSeconds: 60,
     limits: { workMinutes, verifyMinutes: 5, usd: 5 },
     projects: { PROJ: { repository: 'website', baseBranch: 'main', targetBranch: 'staging', dockerfile, verify } },
   }));

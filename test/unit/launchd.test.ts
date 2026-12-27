@@ -12,7 +12,7 @@ test('plist に、コマンド、PATH、ログ、起動し直す指定を書く'
   assert.match(plist, /<key>PATH<\/key>\s*<string>\/x:\/y<\/string>/);
   assert.match(plist, /<key>RunAtLoad<\/key>\s*<true\/>/);
   assert.match(plist, /<key>SuccessfulExit<\/key>\s*<false\/>/);
-  assert.match(plist, /<key>ThrottleInterval<\/key>\s*<integer>10<\/integer>/);
+  assert.match(plist, /<key>ThrottleInterval<\/key>\s*<integer>60<\/integer>/);
   assert.match(plist, /<key>ExitTimeOut<\/key>\s*<integer>90<\/integer>/);
   assert.equal(plist.match(/<string>\/d\/service\.log<\/string>/g)?.length, 2);
 });

@@ -5,12 +5,14 @@ import { before, test } from 'node:test';
 import { INTERRUPTED_COMMENT } from '../../src/daemon/messages.ts';
 import { loadSettings } from '../../src/daemon/settings.ts';
 import { readReady, writeCurrentIssue } from '../../src/daemon/state-files.ts';
-import type { Registration, ServiceManager } from '../../src/service/manager.ts';
+import { RESTART_SECONDS, type Registration, type ServiceManager } from '../../src/service/manager.ts';
 import { installService, uninstallService } from '../../src/service/service.ts';
 import { createFakeLogger } from './fake-logger.ts';
 import { AI, issue, requester } from './fixtures.ts';
 import { createServiceFixture } from './service-fixture.ts';
 import { until } from './until.ts';
+
+const RESTART_WAIT_MS = (RESTART_SECONDS + 30) * 1000;
 
 const job = `import { appendFileSync } from 'node:fs';
 process.on('SIGTERM', () => setTimeout(() => {
@@ -48,7 +50,7 @@ export function testServiceManager(managerOf: () => ServiceManager, directoryOf:
     const first = await registerAndWait();
     assert.equal(await manager.isRegistered(), true);
     process.kill(first, 'SIGKILL');
-    await until(async () => (await starts()) === 2);
+    await until(async () => (await starts()) === 2, RESTART_WAIT_MS);
     assert.notEqual(await manager.runningPid(), first);
 
     await manager.unregister();
@@ -83,7 +85,7 @@ export function testServiceManager(managerOf: () => ServiceManager, directoryOf:
     await until(async () => {
       const ready = await readReady(dataDir);
       return ready !== undefined && ready.pid !== first && ready.pid === await manager.runningPid();
-    }, 40_000);
+    }, RESTART_WAIT_MS);
     assert.deepEqual(backlog.updates.map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
     assert.equal(target.assignee?.id, requester.id);
 

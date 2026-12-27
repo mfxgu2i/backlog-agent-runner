@@ -10,7 +10,7 @@ Description=backlog-agent-runner
 ExecStart="/a b/50%%/node" "/$$c/cli.js" "start"
 Environment="PATH=/x:/y%%z"
 Restart=on-failure
-RestartSec=10
+RestartSec=60
 TimeoutStopSec=90
 KillMode=mixed
 StandardOutput=append:/d e/service.log

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 export const SERVICE_NAME = 'backlog-agent-runner';
-export const RESTART_SECONDS = 10;
+export const RESTART_SECONDS = 60;
 export const STOP_TIMEOUT_SECONDS = 90;
 
 export type Registration = { command: string[]; path: string; logFile: string };

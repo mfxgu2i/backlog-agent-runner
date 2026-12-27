@@ -6,7 +6,7 @@ import { after, before, describe } from 'node:test';
 import { launchdManager } from '../../src/service/launchd.ts';
 import { testServiceManager } from '../support/service-manager.ts';
 
-describe('launchd', { skip: process.platform !== 'darwin' && 'macOS だけで動かす', timeout: 120_000 }, () => {
+describe('launchd', { skip: process.platform !== 'darwin' && 'macOS だけで動かす', timeout: 300_000 }, () => {
   let root: string;
   const name = `backlog-agent-runner-test-${randomUUID()}`;
 

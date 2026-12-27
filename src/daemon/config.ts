@@ -21,7 +21,7 @@ const positive = z.number().positive();
 const schema = z.strictObject({
   backlog: z.strictObject({ host: text }),
   dataDir: text.refine(isAbsolute, '絶対パスで指定してください'),
-  pollSeconds: positive,
+  pollSeconds: z.number().min(60),
   limits: z.strictObject({ workMinutes: positive, verifyMinutes: positive, usd: positive }),
   projects: z
     .record(text, z.strictObject({

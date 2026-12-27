@@ -45,8 +45,8 @@ async function assertBranchesExist(client: BacklogClient, git: Git, project: Pro
   }
 }
 
-export async function start({ directory, env, backlogBaseUrl }: {
-  directory: string; env: NodeJS.ProcessEnv; backlogBaseUrl?: string;
+export async function start({ directory, env, backlogBaseUrl, pollSeconds }: {
+  directory: string; env: NodeJS.ProcessEnv; backlogBaseUrl?: string; pollSeconds?: number;
 }): Promise<never> {
   assertNotRoot();
   const { config, backlogApiKey, llmApiKey } = await loadSettings(directory, env);
@@ -102,7 +102,7 @@ export async function start({ directory, env, backlogBaseUrl }: {
       logger.warn('work', `${issue.issueKey} は依頼者が分からないため、担当者を外します`);
       await client.commentAndAssign(issue.issueKey, NO_REQUESTER_COMMENT, null);
     },
-    sleep: () => sleep(config.pollSeconds * 1000),
+    sleep: () => sleep((pollSeconds ?? config.pollSeconds) * 1000),
     log: (message) => logger.warn('poll', message),
   });
 }

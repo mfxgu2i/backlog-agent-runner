@@ -51,7 +51,7 @@ describe('npm のパッケージ', { timeout: 300_000 }, () => {
     const daemonScript = join(directory, 'daemon.mjs');
     await writeFile(daemonScript, `import { start } from ${JSON.stringify(join(installed, 'dist', 'daemon', 'main.js'))};
 const [directory, backlogBaseUrl] = process.argv.slice(2);
-await start({ directory, backlogBaseUrl, env: process.env });
+await start({ directory, backlogBaseUrl, pollSeconds: 0.2, env: process.env });
 `);
     const scenario = await setUp(t, { daemonScript });
     const reported = await runOnce(scenario, scenario.assignedIssue('submit'));

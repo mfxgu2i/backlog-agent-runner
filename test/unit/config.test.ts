@@ -48,6 +48,10 @@ test('数値が正でなければ失敗する', () => {
   assert.throws(() => parseConfig(example.replace('usd: 5', 'usd: 0')), /limits\.usd/);
 });
 
+test('pollSeconds が60より短ければ失敗する', () => {
+  assert.throws(() => parseConfig(example.replace('pollSeconds: 60', 'pollSeconds: 59')), /pollSeconds/);
+});
+
 test('projects が空なら失敗する', () => {
   assert.throws(() => parseConfig(example.replace(/^projects:[\s\S]*$/m, 'projects: {}')), /projects/);
 });

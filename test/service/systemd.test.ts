@@ -17,7 +17,7 @@ const asRunner = (...args: string[]) =>
 const callManager = (method: string) => `import { systemdManager } from '/repo/src/service/systemd.ts';
 console.log(await systemdManager().${method}());`;
 
-describe('systemd', { timeout: 300_000 }, () => {
+describe('systemd', { timeout: 420_000 }, () => {
   before(async () => {
     await run('docker', ['build', '--tag', image, fileURLToPath(new URL('systemd', import.meta.url))]);
     await run('docker', [
