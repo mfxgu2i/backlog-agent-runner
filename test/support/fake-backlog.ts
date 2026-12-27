@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
-import type { Comment, Issue, User } from '../../src/daemon/backlog.ts';
+import type { Comment, Issue, TextFormat, User } from '../../src/daemon/backlog.ts';
 import type { PullRequestComment } from '../../src/daemon/pull-requests.ts';
 import { AI, issue, pullRequest, type LinkedPullRequest } from './fixtures.ts';
 
@@ -25,6 +25,7 @@ export class FakeBacklog {
   users: User[] = [AI];
   attachments = new Map<number, Uint8Array>();
   projectId = 1;
+  textFormattingRule: TextFormat = 'markdown';
   repositories = new Map([['PROJ', ['website']]]);
   sshUrl = 'example@example.git.backlog.jp:/PROJ/website.git';
   minIdIsInclusive = false;
@@ -98,7 +99,7 @@ export class FakeBacklog {
       if (!this.repositories.has(projectKey)) {
         return send(response, 404, { errors: [{ message: 'プロジェクトがありません' }] });
       }
-      return send(response, 200, { id: this.projectId, projectKey });
+      return send(response, 200, { id: this.projectId, projectKey, textFormattingRule: this.textFormattingRule });
     }
     if ((match = /^GET \/projects\/([^/]+)\/git\/repositories$/.exec(route))) {
       return send(response, 200, this.repositories.get(match[1]!)!.map((name) => ({ name, sshUrl: this.sshUrl })));

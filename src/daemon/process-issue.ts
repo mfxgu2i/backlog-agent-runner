@@ -1,12 +1,14 @@
 import type { AgentRequest, SubmitRequest } from '../shared/exchange.ts';
-import type { Comment, Issue, User } from './backlog.ts';
+import type { Comment, Issue, TextFormat, User } from './backlog.ts';
 import type { Config, ProjectConfig } from './config.ts';
 import { ContainerNotRemovedError } from './container.ts';
 import { messageOf } from './error-message.ts';
 import type { RequestLog } from './request-log.ts';
 import type { Verification } from './verify.ts';
 
-export type IssueRequest = { issue: Issue; comments: Comment[]; project: ProjectConfig; requester: User };
+export type IssueRequest = {
+  issue: Issue; comments: Comment[]; project: ProjectConfig; requester: User; requestedAt: string; textFormat: TextFormat;
+};
 export type Workspace = {
   directory: string; repo: string; materials: string; requests: string; responses: string;
   bundle: string; bare: string; branch: string; log: RequestLog;

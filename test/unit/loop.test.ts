@@ -5,7 +5,7 @@ import type { ProjectConfig } from '../../src/daemon/config.ts';
 import { findNext, runLoop, type Next } from '../../src/daemon/loop.ts';
 import type { IssueRequest } from '../../src/daemon/process-issue.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
-import { AI, comment, issue, requester } from '../support/fixtures.ts';
+import { AI, comment, issue, issueRequest, requester } from '../support/fixtures.ts';
 
 const project: ProjectConfig = {
   key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'npm test',
@@ -14,7 +14,7 @@ const project: ProjectConfig = {
 class Stop extends Error {}
 
 const work = (issueKey: string): Next => ({
-  kind: 'work', request: { issue: issue({ issueKey }), comments: [], project, requester },
+  kind: 'work', request: issueRequest({ issue: issue({ issueKey }), project }),
 });
 
 function fakeDeps({ found, sleeps = 1, workError, releaseError }: {
@@ -109,8 +109,27 @@ test('すべてのコメントから依頼者を決めて、依頼を返す', as
     comment({ createdUser: requester, changeLog: [{ field: 'assigner', newValue: AI.name, originalValue: null }] }),
   ];
   assert.deepEqual(await findNext(client, input), {
-    kind: 'work', request: { issue: target, comments: backlog.comments, project, requester },
+    kind: 'work',
+    request: {
+      issue: target, comments: backlog.comments, project, requester,
+      requestedAt: '2026-01-01T00:00:00Z', textFormat: 'markdown',
+    },
   });
+});
+
+test('担当者の変更がなければ、課題が作られた日時を、依頼された日時とする', async () => {
+  const target = issue({ createdUser: requester, created: '2025-12-30T00:00:00Z' });
+  backlog.issues = [target];
+  backlog.comments = [comment({ createdUser: requester })];
+  const found = await findNext(client, input);
+  assert.equal(found?.kind === 'work' && found.request.requestedAt, '2025-12-30T00:00:00Z');
+});
+
+test('プロジェクトのテキスト整形の記法を、依頼に付ける', async () => {
+  backlog.issues = [issue({ createdUser: requester })];
+  backlog.textFormattingRule = 'backlog';
+  const found = await findNext(client, input);
+  assert.equal(found?.kind === 'work' && found.request.textFormat, 'backlog');
 });
 
 test('依頼者がメンバーでなければ、依頼者が分からない課題として返す', async () => {

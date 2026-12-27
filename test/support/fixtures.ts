@@ -1,5 +1,6 @@
 import type { Comment, Issue, PullRequest, User } from '../../src/daemon/backlog.ts';
 import type { ProjectConfig } from '../../src/daemon/config.ts';
+import type { IssueRequest } from '../../src/daemon/process-issue.ts';
 import type { PullRequestComment } from '../../src/daemon/pull-requests.ts';
 
 export const AI: User & { mailAddress: string } = { id: 10, name: 'AI', mailAddress: 'ai@example.com' };
@@ -17,13 +18,19 @@ export function issue(overrides: Partial<Issue> = {}): Issue {
   const id = nextId();
   return {
     id, projectId: 1, issueKey: `PROJ-${id}`, summary: '件名', description: '本文',
-    status: { id: 1 }, assignee: AI, createdUser: null, attachments: [],
+    status: { id: 1 }, assignee: AI, created: '2025-12-31T00:00:00Z', createdUser: null, attachments: [],
     ...overrides,
   };
 }
 
 export function comment(overrides: Partial<Comment> = {}): Comment {
   return { id: nextId(), content: 'コメント', created: '2026-01-01T00:00:00Z', createdUser: null, changeLog: [], ...overrides };
+}
+
+export function issueRequest(overrides: Partial<IssueRequest> = {}): IssueRequest {
+  return {
+    issue: issue(), comments: [], project, requester, requestedAt: '2026-01-01T00:00:00Z', textFormat: 'markdown', ...overrides,
+  };
 }
 
 export function pullRequestComment(overrides: Partial<PullRequestComment> = {}): PullRequestComment {

@@ -87,7 +87,8 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       return client.commentAndStart(issue.issueKey, START_COMMENT);
     },
 
-    async prepare({ issue, comments, project }, { directory, repo, materials, requests, responses, branch }) {
+    async prepare(request, { directory, repo, materials, requests, responses, branch }) {
+      const { issue, project } = request;
       for (const each of [directory, repo, materials, requests, responses]) await mkdir(each);
       const repositoryUrl = await client.getRepositorySshUrl(project);
       const { startCommit } = await git.cloneForWork({
@@ -99,7 +100,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         const content = await client.downloadAttachment(issue.issueKey, attachment.id);
         attachments.push({ fileName: attachmentFileName(attachment), content });
       }
-      await writeMaterials(materials, { issue, comments, attachments });
+      await writeMaterials(materials, { request, ai, attachments });
       await writePullRequests(materials, { client, project, issueId: issue.id, branch });
       return { repositoryUrl, startCommit };
     },

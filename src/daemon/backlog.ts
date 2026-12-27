@@ -1,10 +1,11 @@
 import type { ProjectConfig } from './config.ts';
 import { hideSecret } from './secret.ts';
 
+export type TextFormat = 'markdown' | 'backlog';
 export type User = { id: number; name: string };
 export type Issue = {
   id: number; projectId: number; issueKey: string; summary: string; description: string;
-  status: { id: number }; assignee: User | null; createdUser: User | null;
+  status: { id: number }; assignee: User | null; created: string; createdUser: User | null;
   attachments: { id: number; name: string }[];
 };
 export type Comment = {
@@ -44,7 +45,7 @@ export class BacklogClient {
     return this.#json('GET', '/api/v2/users/myself');
   }
 
-  getProject(projectIdOrKey: string): Promise<{ id: number; projectKey: string }> {
+  getProject(projectIdOrKey: string): Promise<{ id: number; projectKey: string; textFormattingRule: TextFormat }> {
     return this.#json('GET', `/api/v2/projects/${encodeURIComponent(projectIdOrKey)}`);
   }
 

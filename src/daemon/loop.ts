@@ -15,10 +15,10 @@ export async function findNext(client: BacklogClient, { projects, ai }: {
   if (!isRequested(issue, ai)) return undefined;
   const project = projects.find((each) => each.id === issue.projectId)?.config;
   if (!project) throw new Error(`${issue.issueKey} は、設定にないプロジェクトの課題です`);
-  const { comments, requester } = await findRequester(client, issue, ai);
-  return requester
-    ? { kind: 'work', request: { issue, comments, project, requester } }
-    : { kind: 'noRequester', issue };
+  const { comments, requester, requestedAt } = await findRequester(client, issue, ai);
+  if (!requester) return { kind: 'noRequester', issue };
+  const { textFormattingRule: textFormat } = await client.getProject(project.key);
+  return { kind: 'work', request: { issue, comments, project, requester, requestedAt, textFormat } };
 }
 
 export async function runLoop(deps: {

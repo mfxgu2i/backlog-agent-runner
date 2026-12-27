@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
-import { processIssue, type IssueRequest, type Outcome, type Steps, type Workspace } from '../../src/daemon/process-issue.ts';
+import { processIssue, type Outcome, type Steps, type Workspace } from '../../src/daemon/process-issue.ts';
 import { ContainerNotRemovedError } from '../../src/daemon/container.ts';
 import { RequestLog } from '../../src/daemon/request-log.ts';
 import type { SubmitRequest } from '../../src/shared/exchange.ts';
-import { AI, issue, requester } from '../support/fixtures.ts';
+import { issue, issueRequest } from '../support/fixtures.ts';
 
-const request: IssueRequest = {
-  issue: issue({ issueKey: 'PROJ-1' }),
-  comments: [],
-  project: { key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'npm test' },
-  requester,
-};
+const request = issueRequest({ issue: issue({ issueKey: 'PROJ-1' }) });
 const running = new AbortController().signal;
 const limits = { workMinutes: 60, verifyMinutes: 15, usd: 5 };
 const workspace: Workspace = {

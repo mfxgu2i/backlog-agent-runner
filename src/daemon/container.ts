@@ -23,6 +23,7 @@ function createArguments({ name, label, image, command, mounts, env, network }: 
     ...mounts.flatMap(({ source, target, readOnly }) => [
       '--mount', `type=bind,source=${source},target=${target}${readOnly ? ',readonly' : ''}`,
     ]),
+    '--env', `TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
     ...Object.keys(env).flatMap((key) => ['--env', key]),
     image, ...command,
   ];

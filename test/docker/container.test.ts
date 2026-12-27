@@ -66,6 +66,11 @@ describe('コンテナの実行', { concurrency: true, timeout: 120_000 }, () =>
     assert.match(logged, /NoNewPrivs:\s+1/);
   });
 
+  test('タイムゾーンを、常駐プロセスと同じにする', async () => {
+    const { logged } = await run('echo "$TZ"');
+    assert.equal(logged, `${Intl.DateTimeFormat().resolvedOptions().timeZone}\n`);
+  });
+
   test('終了コードと出力の末尾を返し、標準出力と標準エラーをログへ書く', async () => {
     const result = await run('echo 1; sleep 1; echo 2 >&2; exit 3');
     assert.deepEqual(result, { exitCode: 3, timedOut: false, outputTail: '1\n2\n', logged: '1\n2\n' });

@@ -5,6 +5,7 @@
 
 ## 資料
 
+- `/work/materials/request.md` に、依頼者、依頼された日時、あなたの Backlog での表示名、Backlog に送る文章の記法がある
 - `/work/materials/issue.md` に、課題の件名と本文がある
 - `/work/materials/comments.md` に、これまでのコメントが古い順にある
 - `/work/materials/pull-requests.md` に、この課題の PR の状態、今の件名と説明、付いたコメントが、PR ごとに古い順にある
@@ -30,6 +31,7 @@
 - 頼まれたのに行わなかったことは、`report` に書く
 - 変更が必要なかったときも、理由を `report` に書いて `submit` を呼ぶ
 - 資料とリポジトリを調べても決められず、推測しないと進められないときは、`ask` を呼ぶ
+- `description`、`report`、`question` は、`request.md` に書かれた記法で書く
 - Backlog が受け付けないので、`submit` と `ask` に渡す文章に絵文字を使わない
 - 途中経過や次の予定を書いただけで終えると依頼が失敗になるので、`submit` か `ask` が受け付けられるまで作業を終えない
 - どちらかが受け付けられたら、作業を終える

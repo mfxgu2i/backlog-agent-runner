@@ -37,7 +37,9 @@ async function commit(): Promise<void> {
   const attachments = await Promise.all(names.map(async (name) =>
     ({ name, content: await readFile(`${ATTACHMENTS}/${name}`, 'utf8') })));
   const env = Object.fromEntries(Object.entries(process.env).filter(([, value]) => !value?.includes(llmKey)));
-  await writeFile('seen.json', JSON.stringify({ attachments, env, llmKeyHash: hash('sha256', llmKey) }));
+  await writeFile('seen.json', JSON.stringify({
+    attachments, env, llmKeyHash: hash('sha256', llmKey), utcOffsetMinutes: new Date().getTimezoneOffset(),
+  }));
   await appendFile('work.txt', `${randomUUID()}\n`);
   execFileSync('git', ['add', 'seen.json', 'work.txt']);
   execFileSync('git', ['commit', '--quiet', '-m', 'work']);

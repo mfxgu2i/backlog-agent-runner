@@ -1,8 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import type { Comment, Issue } from './backlog.ts';
+import type { Comment, TextFormat, User } from './backlog.ts';
+import type { IssueRequest } from './process-issue.ts';
 
 const MAX_FILE_NAME_BYTES = 255;
+const textFormatNames: Record<TextFormat, string> = { markdown: 'Markdown', backlog: 'Backlog 記法' };
 
 export function attachmentFileName({ id, name }: { id: number; name: string }): string {
   const prefix = `${id}-`;
@@ -25,13 +27,24 @@ function truncate(text: string, maxBytes: number): string {
   return result;
 }
 
+const localTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZoneName: 'longOffset' });
+
 export const commentTexts = (comments: Comment[]) => comments
   .filter((comment) => comment.content)
-  .map(({ created, createdUser, content }) => `## ${created} ${createdUser?.name ?? '（不明）'}\n\n${content}\n`);
+  .map(({ created, createdUser, content }) => `## ${localTime(created)} ${createdUser?.name ?? '（不明）'}\n\n${content}\n`);
 
-export async function writeMaterials(directory: string, { issue, comments, attachments }: {
-  issue: Issue; comments: Comment[]; attachments: { fileName: string; content: Uint8Array }[];
+const requestText = ({ requester, requestedAt, textFormat }: IssueRequest, ai: User) => [
+  `- ${requester.name} が、${localTime(requestedAt)} に依頼した`,
+  `- あなたの Backlog での表示名は ${ai.name} で、この名前のコメントは、前の依頼であなたの側から送ったものである`,
+  `- Backlog に送る文章は、${textFormatNames[textFormat]}で書く`,
+  '',
+].join('\n');
+
+export async function writeMaterials(directory: string, { request, ai, attachments }: {
+  request: IssueRequest; ai: User; attachments: { fileName: string; content: Uint8Array }[];
 }): Promise<void> {
+  const { issue, comments } = request;
+  await writeFile(join(directory, 'request.md'), requestText(request, ai));
   await writeFile(join(directory, 'issue.md'), `# ${issue.issueKey} ${issue.summary}\n\n${issue.description}\n`);
   await writeFile(join(directory, 'comments.md'), commentTexts(comments).join('\n'));
   const attachmentDirectory = join(directory, 'attachments');

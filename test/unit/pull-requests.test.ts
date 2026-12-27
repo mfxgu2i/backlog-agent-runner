@@ -10,6 +10,8 @@ import { FakeBacklog } from '../support/fake-backlog.ts';
 import { project, pullRequest, pullRequestComment } from '../support/fixtures.ts';
 import { git } from '../support/git.ts';
 
+process.env.TZ = 'Asia/Tokyo';
+
 let directory: string;
 let backlog: FakeBacklog;
 beforeEach(async () => {
@@ -44,7 +46,7 @@ test('課題用ブランチの PR を、閉じた PR も含めて、状態、件
     [3, [pullRequestComment({ content: 'ほかの課題' })]],
     [1, [pullRequestComment({ ...at, content: 'やり直してください' }), pullRequestComment({ content: '' }), pullRequestComment({ content: null })]],
   ]);
-  const heading = '## 2026-01-01T00:00:00Z alice\n\n';
+  const heading = '## 2026-01-01 09:00:00 GMT+09:00 alice\n\n';
   assert.equal(await written(), [
     '# PR #1（Closed）\n', '## 件名\n\n前の件名\n', '## 説明\n\n前の説明\n', `${heading}やり直してください\n`,
     '# PR #4（Open）\n', '## 件名\n\n営業時間を直す\n', '## 説明\n\n9時からに変えた。\n\n公開は1月10日以降\n',

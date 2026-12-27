@@ -47,6 +47,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const seen = JSON.parse(await show('show', `${branch}:seen.json`));
     assert.deepEqual(seen.attachments, [{ name: '1-hours.txt', content: '9時から18時' }]);
     assert.equal(seen.llmKeyHash, hash('sha256', LLM_KEY));
+    assert.equal(seen.utcOffsetMinutes, new Date().getTimezoneOffset());
     assert.ok(!('BACKLOG_AGENT_RUNNER_BACKLOG_API_KEY' in seen.env));
     assert.ok(!Object.values(seen.env).includes(FakeBacklog.API_KEY));
     const ai = `${scenario.ai.name} <${scenario.ai.mailAddress}>`;

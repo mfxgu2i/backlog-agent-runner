@@ -12,7 +12,7 @@ import { processIssue, type IssueRequest, type Steps } from '../../src/daemon/pr
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { createSteps } from '../../src/daemon/steps.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
-import { AI, comment, issue, pullRequest, pullRequestComment, requester } from '../support/fixtures.ts';
+import { AI, comment, issue, issueRequest, pullRequest, pullRequestComment, requester } from '../support/fixtures.ts';
 import { createRemote, git } from '../support/git.ts';
 
 const KEY = 'sk-test-0123456789';
@@ -112,7 +112,7 @@ beforeEach(async () => {
     git: new Git(), config, ai: AI, llmApiKey: KEY, label: 'test-label',
     images: new Map([['PROJ', 'proj-image'], ['OTHER', 'other-image']]),
   });
-  request = { issue: target, comments: [comment({ content: '頼みます' })], project, requester };
+  request = issueRequest({ issue: target, comments: [comment({ content: '頼みます' })], project });
 });
 
 afterEach(async () => {
@@ -139,6 +139,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
   assert.deepEqual(origin, { repositoryUrl: remote, startCommit: await git(remote, 'rev-parse', 'main') });
   assert.equal(await readFile(join(workspace.materials, 'attachments', '7-.._a.txt'), 'utf8'), '添付の中身');
   assert.match(await readFile(join(workspace.materials, 'comments.md'), 'utf8'), /頼みます/);
+  assert.match(await readFile(join(workspace.materials, 'request.md'), 'utf8'), /依頼者 が、.*に依頼した\n.*表示名は AI /);
 
   const run = await steps.runAgent(request, workspace);
   assert.deepEqual(run, { accepted: { tool: 'submit', arguments: submitted }, exitCode: undefined, timedOut: false, cancelled: false });
@@ -156,6 +157,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
     `type=bind,source=${workspace.responses},target=/work/responses,readonly`,
   ]);
   const passed = args.flatMap((each, index) => (args[index - 1] === '--env' ? [each] : []));
+  assert.equal(passed.shift(), `TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
   assert.deepEqual(Object.fromEntries(passed.map((name) => [name, env[name]])), {
     LLM_API_KEY: KEY, LLM_BUDGET_USD: '5',
     GIT_AUTHOR_NAME: AI.name, GIT_AUTHOR_EMAIL: AI.mailAddress,
