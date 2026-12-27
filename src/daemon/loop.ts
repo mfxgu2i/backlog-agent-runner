@@ -30,7 +30,7 @@ export async function runLoop(deps: {
     try {
       next = await deps.findNext();
     } catch (error) {
-      deps.log(`依頼を探せませんでした: ${messageOf(error)}`);
+      deps.log(`依頼を取得できませんでした: ${messageOf(error)}`);
       await deps.sleep();
       continue;
     }

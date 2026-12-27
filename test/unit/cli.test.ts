@@ -27,7 +27,7 @@ for (const args of [[], ['serve'], ['service'], ['start', 'extra']]) {
   test(`引数が「${args.join(' ')}」なら、使い方を示して終了コード1で終わる`, async () => {
     const { code, stderr } = await runCli(...args);
     assert.equal(code, 1);
-    assert.match(stderr, /使い方[\s\S]* init[\s\S]* start[\s\S]* service install[\s\S]* service status[\s\S]* service uninstall/);
+    assert.match(stderr, /^使い方[\s\S]* init[\s\S]* start[\s\S]* service install[\s\S]* service status[\s\S]* service uninstall/);
   });
 }
 
@@ -41,14 +41,14 @@ test('start は、ホームの下の設定を読み、失敗した理由を時�
 test('init は、端末でなければ、理由を示して終わる', async () => {
   const { code, stderr } = await runCli('init');
   assert.equal(code, 1);
-  assert.match(stderr, /端末/);
+  assert.match(stderr, /ターミナルで実行してください/);
 });
 
 for (const args of [['service', 'install'], ['service', 'status']]) {
   test(`${args.join(' ')} は、設定がなければ、作り方を示して終わる`, async () => {
     const { code, stderr } = await runCli(...args);
     assert.equal(code, 1);
-    assert.match(stderr, /設定ファイルがありません[\s\S]*backlog-agent-runner init/);
+    assert.match(stderr, /^\S+ - error 設定ファイルが見つかりません[\s\S]*backlog-agent-runner init/);
   });
 }
 
@@ -57,7 +57,7 @@ test('service status は、API キーがなくても状態を示す', async () =
   await copyFile('config.example.yaml', join(home, '.backlog-agent-runner', 'config.yaml'));
   const { code, stdout, stderr } = await runCli('service', 'status');
   assert.equal(code, 0, stderr);
-  assert.match(stdout, /登録されていません/);
+  assert.match(stdout, /BACKLOG-AGENT-RUNNER[\s\S]*\$ service サービスは登録されていません/);
 });
 
 test('Node.js の版が足りなければ、必要な版を示す', () => {

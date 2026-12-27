@@ -33,7 +33,7 @@ const report = () => reportInterrupted({
 
 const updates = () => backlog.updates.map(({ comment, assigneeId }) => ({ comment, assigneeId }));
 
-test('担当者が AI アカウントのままなら、報告して依頼者に戻し、ファイルを消す', async () => {
+test('担当者がエージェント用アカウントのままなら、報告して依頼者に戻し、ファイルを消す', async () => {
   backlog.issues = [issue({ issueKey: 'PROJ-1', createdUser: requester })];
   await writeCurrentIssue(directory, 'PROJ-1');
   await report();

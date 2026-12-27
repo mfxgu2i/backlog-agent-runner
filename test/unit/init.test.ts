@@ -12,12 +12,13 @@ import { PromptClosedError, type Prompter } from '../../src/init/prompter.ts';
 import { packageRoot } from '../../src/package-root.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { failBuilds, installFakeDocker } from '../support/fake-docker.ts';
+import { createFakeLogger } from '../support/fake-logger.ts';
 import { AI } from '../support/fixtures.ts';
 import { createRemote, git } from '../support/git.ts';
 
 const LLM_KEY = 'sk-test-init-0123456789';
-const USUAL_SSH = 'ふだんの SSH の設定を使う';
-const KEY_FILE = 'AI アカウントの鍵のファイルを指定する';
+const USUAL_SSH = '通常の SSH 設定を使用する';
+const KEY_FILE = 'エージェント用アカウントの秘密鍵ファイルを指定する';
 const originalEnv = { PATH: process.env.PATH, GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND };
 const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
 
@@ -35,7 +36,7 @@ const withKey = (...paths: string[]) =>
 function scripted(planned: (string | Error)[]) {
   const remaining = [...planned];
   const questions: string[] = [];
-  const messages: string[] = [];
+  const { logger, messages } = createFakeLogger();
   const next = (question: string): string => {
     questions.push(question);
     const answer = remaining.shift();
@@ -51,16 +52,17 @@ function scripted(planned: (string | Error)[]) {
       assert.ok(index >= 0, `${question} の選択肢にありません: ${options.join(', ')}`);
       return index;
     },
-    say: (message) => messages.push(message),
   };
   return {
     ...prompter,
+    logger,
     said: () => messages.join('\n'),
     asked: (question: string) => questions.filter((each) => each === question).length,
   };
 }
 
-const run = (prompter: Prompter) => init({ directory, prompter, baseUrlOf: () => backlog.url });
+const run = ({ logger, ...prompter }: ReturnType<typeof scripted>) =>
+  init({ directory, prompter, logger, baseUrlOf: () => backlog.url });
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'init-')));
@@ -117,7 +119,7 @@ test('プロジェクトを ID で答えても、設定にはキーを書く', a
 for (const [name, position, returnsTo, wrong, reason] of [
   ['API キー', 1, 0, 'wrong-key', /401/],
   ['プロジェクト', 4, 4, 'NONE', /404/],
-  ['ブランチ', 7, 7, 'none', /none ブランチがありません/],
+  ['ブランチ', 7, 7, 'none', /none ブランチが見つかりません/],
 ] as const) {
   test(`${name}を間違えると、理由を示して質問をやり直す`, async () => {
     const prompter = scripted([...answers.slice(0, position), wrong, ...answers.slice(returnsTo)]);
@@ -139,7 +141,7 @@ test('リポジトリのないプロジェクトなら、プロジェクトの�
 test('アカウントの名前に「いいえ」と答えると、API キーの質問に戻る', async () => {
   const prompter = scripted([...answers.slice(0, 2), 'いいえ', ...answers]);
   await run(prompter);
-  assert.equal(prompter.asked('AI アカウントの API キー'), 2);
+  assert.equal(prompter.asked('エージェント用の Backlog アカウントの API キーを入力してください'), 2);
 });
 
 test('鍵のファイルを選ぶと、その鍵だけを使う GIT_SSH_COMMAND を書く', async () => {
@@ -147,7 +149,7 @@ test('鍵のファイルを選ぶと、その鍵だけを使う GIT_SSH_COMMAND 
   await writeFile(keyPath, '');
   const prompter = scripted(withKey(keyPath));
   await run(prompter);
-  assert.equal(prompter.asked('秘密鍵のファイル（.pub が付かないほう）'), 1);
+  assert.equal(prompter.asked('秘密鍵ファイルのパスを入力してください（.pub が付かないファイル）'), 1);
   const env: NodeJS.ProcessEnv = {};
   await loadSettings(directory, env);
   assert.equal(env.GIT_SSH_COMMAND, `ssh -F /dev/null -i ${shellQuote(keyPath)} -o IdentitiesOnly=yes`);
@@ -168,7 +170,7 @@ test('鍵のファイルが読めなければ、理由を示して接続の質�
 for (const [state, inherited, written] of [
   ['あれば、start がそれを使わないように ssh を', 'ssh -i other', 'ssh'], ['なければ、何も', undefined, undefined],
 ] as const) {
-  test(`ふだんの SSH の設定を選ぶと、シェルに GIT_SSH_COMMAND が${state}書く`, async () => {
+  test(`通常の SSH 設定を選ぶと、シェルに GIT_SSH_COMMAND が${state}書く`, async () => {
     if (inherited === undefined) delete process.env.GIT_SSH_COMMAND;
     else process.env.GIT_SSH_COMMAND = inherited;
     await run(scripted(answers));
@@ -184,7 +186,7 @@ test('接続できなければ、理由を示して接続の質問に戻る', as
   backlog.sshUrl = join(root, 'none.git');
   const prompter = scripted([...answers.slice(0, 7), new PromptClosedError()]);
   await assert.rejects(run(prompter), PromptClosedError);
-  assert.match(prompter.said(), /接続できません/);
+  assert.match(prompter.said(), /接続できませんでした/);
   backlog.sshUrl = sshUrl;
 });
 
@@ -219,7 +221,7 @@ for (const file of ['config.yaml', '.env']) {
 test('アカウントと鍵を選ぶときの注意と、次のコマンド、見本の場所を示す', async () => {
   const prompter = scripted(answers);
   await run(prompter);
-  assert.match(prompter.said(), new RegExp(`${AI.name}[\\s\\S]*担当の課題はすべて作業の対象になります`));
+  assert.match(prompter.said(), new RegExp(`${AI.name}[\\s\\S]*担当する課題は、すべて作業の対象になります`));
   assert.match(prompter.said(), /自分の Backlog アカウントの鍵で接続すると、自分の名前で push されます/);
   assert.match(prompter.said(), /backlog-agent-runner start/);
   assert.ok(prompter.said().includes(join(packageRoot, 'images', 'examples')));

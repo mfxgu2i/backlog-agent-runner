@@ -32,14 +32,14 @@ describe('systemd', { timeout: 300_000 }, () => {
   test('ログインしていない、linger も有効でないユーザーでは、理由を示して失敗する', async () => {
     await assert.rejects(
       asRunner('node', '--input-type=module', '--eval', callManager('assertAvailable')),
-      (error: any) => /systemd のユーザーのサービスを使えません[\s\S]*bus/.test(error.stderr),
+      (error: any) => /systemd のユーザーサービスを使用できません[\s\S]*bus/.test(error.stderr),
     );
   });
 
   test('ログインしていて、linger が有効でなければ、ログアウトすると止まることを示す', async () => {
     const script = `node --input-type=module --eval "${callManager('advice')}"`;
     const { stdout } = await inContainer('su', '--login', 'runner', '--command', script);
-    assert.match(stdout, /ログアウトすると常駐も止まります/);
+    assert.match(stdout, /ログアウトするとサービスも停止します/);
     assert.match(stdout, /loginctl enable-linger/);
   });
 

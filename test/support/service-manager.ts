@@ -7,6 +7,7 @@ import { loadSettings } from '../../src/daemon/settings.ts';
 import { readReady, writeCurrentIssue } from '../../src/daemon/state-files.ts';
 import type { Registration, ServiceManager } from '../../src/service/manager.ts';
 import { installService, uninstallService } from '../../src/service/service.ts';
+import { createFakeLogger } from './fake-logger.ts';
 import { AI, issue, requester } from './fixtures.ts';
 import { createServiceFixture } from './service-fixture.ts';
 import { until } from './until.ts';
@@ -67,10 +68,9 @@ export function testServiceManager(managerOf: () => ServiceManager, directoryOf:
     const { backlog, command, dataDir, directory, remove } = await createServiceFixture();
     t.after(remove);
     t.after(() => manager.unregister());
-    const messages: string[] = [];
-    const print = (message: string) => void messages.push(message);
+    const { logger, messages } = createFakeLogger();
     await installService({
-      settings: await loadSettings(directory, {}), manager, command, path: process.env.PATH!, print,
+      settings: await loadSettings(directory, {}), manager, command, path: process.env.PATH!, logger,
     });
     assert.ok(messages.join('\n').includes(AI.name));
 
@@ -87,7 +87,7 @@ export function testServiceManager(managerOf: () => ServiceManager, directoryOf:
     assert.deepEqual(backlog.updates.map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
     assert.equal(target.assignee?.id, requester.id);
 
-    await uninstallService({ directory, manager, print });
+    await uninstallService({ directory, manager, logger });
     assert.equal(await manager.isRegistered(), false);
   });
 

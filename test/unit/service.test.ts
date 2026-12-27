@@ -8,10 +8,12 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { acquireLock } from '../../src/daemon/lock.ts';
 import { loadSettings } from '../../src/daemon/settings.ts';
 import { clearReady } from '../../src/daemon/state-files.ts';
+import type { Logger } from '../../src/logger.ts';
 import type { Registration, ServiceManager } from '../../src/service/manager.ts';
 import { installService, printServiceStatus, uninstallService } from '../../src/service/service.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { failBuilds } from '../support/fake-docker.ts';
+import { createFakeLogger } from '../support/fake-logger.ts';
 import { AI } from '../support/fixtures.ts';
 import { createServiceFixture, LLM_KEY } from '../support/service-fixture.ts';
 
@@ -65,21 +67,21 @@ let logFile: string;
 let backlog: FakeBacklog;
 let manager: FakeManager;
 let messages: string[];
+let logger: Logger;
 
-const print = (message: string) => void messages.push(message);
 const printed = () => messages.join('\n');
 
 async function install({ readyTimeoutMs }: { readyTimeoutMs?: number } = {}): Promise<void> {
   await installService({
-    settings: await loadSettings(directory, {}), manager, print,
+    settings: await loadSettings(directory, {}), manager, logger,
     command: fixture.command, path: process.env.PATH!,
     ...(readyTimeoutMs && { readyTimeoutMs }),
   });
 }
 
 async function status(): Promise<string> {
-  messages = [];
-  await printServiceStatus({ dataDir, manager, print });
+  messages.length = 0;
+  await printServiceStatus({ dataDir, manager, logger });
   return printed();
 }
 
@@ -87,7 +89,7 @@ beforeEach(async () => {
   fixture = await createServiceFixture();
   ({ binDir, directory, dataDir, logFile, backlog } = fixture);
   manager = new FakeManager();
-  messages = [];
+  ({ logger, messages } = createFakeLogger());
 });
 
 afterEach(async () => {
@@ -130,7 +132,7 @@ test('待ち始めず、登録も消せなければ、両方の理由とログ�
   });
   await assert.rejects(install({ readyTimeoutMs: 4000 }), (error: Error) =>
     ['4秒待っても', '消せない理由', '404'].every((reason) => error.message.includes(reason))
-    && !error.message.includes('登録を消しました'));
+    && !error.message.includes('登録を解除しました'));
 });
 
 test('前に失敗したときのログは、今回の理由として示さない', async () => {
@@ -153,7 +155,7 @@ test('動いている常駐に重ねると、止まり終わってから登録�
 test('手で起動した start が残っていれば、登録せずに、すぐに理由を示す', async () => {
   const lock = acquireLock(directory)!;
   try {
-    await assert.rejects(install(), /start が別に動いています/);
+    await assert.rejects(install(), /start がすでに実行されています/);
     assert.equal(manager.starts, 0);
   } finally {
     lock.release();
@@ -179,16 +181,16 @@ test('状態を3つに分けて示し、ログの場所を添える', async () =
   assert.match(none, /登録されていません/);
   await install();
   const running = await status();
-  assert.match(running, /動いています/);
+  assert.match(running, /稼働中です/);
   await clearReady(dataDir);
   const failing = await status();
-  assert.match(failing, /動いていないか、起動に失敗しています/);
+  assert.match(failing, /起動していないか、起動に失敗しています/);
   for (const each of [none, running, failing]) assert.ok(each.includes(logFile), each);
 });
 
 test('uninstall は、登録を消し、設定とログを残す', async () => {
   await install();
-  await uninstallService({ directory, manager, print });
+  await uninstallService({ directory, manager, logger });
   assert.equal(await manager.isRegistered(), false);
   assert.equal(await manager.runningPid(), undefined);
   assert.ok((await readdir(directory)).includes('config.yaml'));

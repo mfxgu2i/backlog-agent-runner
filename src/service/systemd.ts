@@ -7,8 +7,8 @@ import {
   commandError, execute, RESTART_SECONDS, SERVICE_NAME, STOP_TIMEOUT_SECONDS, type Registration, type ServiceManager,
 } from './manager.ts';
 
-const LINGER_ADVICE = `いまの設定では、ログアウトすると常駐も止まります。
-ログアウトしたあとや、マシンが起動した直後も動かすには、次のコマンドを実行してください。管理者の権限が要ることがあります。
+const LINGER_ADVICE = `現在の設定では、ログアウトするとサービスも停止します。
+ログアウト後やマシンの起動直後にも稼働させるには、次のコマンドを実行してください。管理者権限が必要な場合があります。
   loginctl enable-linger`;
 
 const escapeSpecifiers = (text: string) => text.replaceAll('%', '%%');
@@ -52,7 +52,7 @@ export function systemdManager(): ServiceManager {
     async assertAvailable() {
       await systemctl('show-environment').catch((error: unknown) => {
         throw new Error([
-          'systemd のユーザーのサービスを使えません。backlog-agent-runner start を、ほかの方法で動かし続けてください。',
+          'systemd のユーザーサービスを使用できません。別の方法で backlog-agent-runner start を常時実行してください。',
           messageOf(error),
         ].join('\n'), { cause: error });
       });

@@ -31,7 +31,7 @@ test('systemctl がなければ、理由を示して失敗する', async () => {
   const path = process.env.PATH;
   process.env.PATH = '/none';
   try {
-    await assert.rejects(systemdManager().assertAvailable(), /systemd のユーザーのサービスを使えません[\s\S]*ENOENT/);
+    await assert.rejects(systemdManager().assertAvailable(), /systemd のユーザーサービスを使用できません[\s\S]*ENOENT/);
   } finally {
     process.env.PATH = path;
   }

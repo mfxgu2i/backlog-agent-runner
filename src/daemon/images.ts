@@ -54,7 +54,7 @@ async function assertEnvFileStaysOut(contexts: Map<string, string>, directory: s
   for (const [key, context] of contexts) {
     if (!contains(await realpath(context), envFile)) continue;
     throw new Error(
-      `${key} の Dockerfile は、.env（${envFile}）が入らないディレクトリに置いてください。いまの場所では、API キーがイメージに入るおそれがあります`,
+      `${key} の Dockerfile は、.env（${envFile}）が入らないディレクトリに置いてください。現在の場所では、API キーがイメージに含まれるおそれがあります`,
     );
   }
 }

@@ -209,7 +209,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     await assertNoPullRequest(scenario);
   });
 
-  test('依頼者が AI アカウント自身なら、コンテナを動かさずに担当者を外す', async (t) => {
+  test('依頼者がエージェント用アカウント自身なら、コンテナを動かさずに担当者を外す', async (t) => {
     const scenario = await setUp(t);
     scenario.assignedIssue('submit', { createdUser: scenario.ai });
     const since = new Date().toISOString();
@@ -241,7 +241,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     await scenario.assertNothingLeft();
 
     assert.match(scenario.output(), /PATCH \/api\/v2\/issues\/\S+ が 500 を返しました/);
-    assert.equal(scenario.output().split(`${target.issueKey} の作業を始めます`).length - 1, 1);
+    assert.equal(scenario.output().split(`${target.issueKey} の作業を開始します`).length - 1, 1);
     assert.equal((await scenario.logNames()).length, 1);
     assert.equal(scenario.backlog.requests.filter((request) => request.method === 'PATCH').length, 1);
     assert.equal(target.assignee?.id, scenario.ai.id);
@@ -254,7 +254,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const next = scenario.assignedIssue('ask');
     await scenario.finished(next);
     assert.match(scenario.backlog.updates[1]!.comment!, /^確認したいことがあります。/);
-    assert.equal(scenario.output().split(`${target.issueKey} の作業を始めます`).length - 1, 1);
+    assert.equal(scenario.output().split(`${target.issueKey} の作業を開始します`).length - 1, 1);
     await scenario.assertNothingLeft();
   });
 
@@ -273,7 +273,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
       await stop(scenario);
 
       scenario.startDaemon();
-      await scenario.until('待ち始める', () => scenario.output().split('依頼を待ちます').length > 2);
+      await scenario.until('待ち始める', () => scenario.output().split('依頼の受け付けを開始しました').length > 2);
 
       assert.deepEqual(scenario.backlog.updates.map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
       assert.equal(target.assignee?.id, requester.id);

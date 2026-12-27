@@ -158,7 +158,7 @@ for (const name of ['BACKLOG_AGENT_RUNNER_BACKLOG_API_KEY', 'BACKLOG_AGENT_RUNNE
     test(`${name} の${position}に空白があれば、値を出さずに、名前と理由を示して起動しない`, async () => {
       await assert.rejects(
         start({ directory: root, env: { ...env, [name]: value }, backlogBaseUrl: backlog.url }),
-        (error: Error) => error.message.includes(name) && /前後に空白や改行があります/.test(error.message) && !error.message.includes(LLM_KEY),
+        (error: Error) => error.message.includes(name) && /前後に空白や改行が含まれています/.test(error.message) && !error.message.includes(LLM_KEY),
       );
       await assertNothingStarted();
     });
@@ -333,7 +333,7 @@ test('もう1つ動いていれば、コンテナを片付ける前に起動を�
   const { stop } = await startWorkingDaemon();
   try {
     const before = (await dockerCalls()).length;
-    await assert.rejects(run(), /すでに動いています/);
+    await assert.rejects(run(), /すでに起動しています/);
     assert.deepEqual(await callsAfter(before), [['version']]);
   } finally {
     await stop();
@@ -412,7 +412,7 @@ test('待ち始めたら、アカウントの名前と対象を示し、ready.js
     assert.deepEqual(JSON.parse(await readFile(join(dataDir, 'ready.json'), 'utf8')), { pid: daemon.pid, account: AI.name });
     daemon.kill('SIGTERM');
     await closed;
-    assert.ok((await output).includes(`依頼を待ちます（アカウント: ${AI.name}、プロジェクト: PROJ）`), await output);
+    assert.match(await output, new RegExp(`\\+ account エージェント用アカウント: ${AI.name}\\n[\\s\\S]*\\+ ready 依頼の受け付けを開始しました（プロジェクト: PROJ）`));
   } finally {
     daemon.kill('SIGKILL');
   }

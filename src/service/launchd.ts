@@ -69,7 +69,7 @@ export function launchdManager(
     if (result.code !== 0) throw commandError('launchctl bootout', result);
     const deadline = Date.now() + STOP_LIMIT_MS;
     while (await describeService() !== undefined) {
-      if (Date.now() > deadline) throw new Error(`${name} が、${STOP_LIMIT_MS / 1000}秒待っても止まりません`);
+      if (Date.now() > deadline) throw new Error(`${name} が、${STOP_LIMIT_MS / 1000}秒待っても停止しませんでした`);
       await sleep(500);
     }
   }
@@ -78,7 +78,7 @@ export function launchdManager(
     async assertAvailable() {
       const result = await launchctl('print', domain);
       if (result.code === 0) return;
-      throw new Error(`launchd に登録できません。画面からログインしたユーザーで実行してください\n${result.stderr.trim()}`);
+      throw new Error(`launchd に登録できませんでした。画面からログインしたユーザーで実行してください\n${result.stderr.trim()}`);
     },
     isRegistered: async () => await readIfExists(plist) !== undefined,
     async runningPid() {

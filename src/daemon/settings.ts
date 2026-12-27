@@ -9,13 +9,13 @@ export const ENV_FILE = '.env';
 export type Settings = { directory: string; config: Config; backlogApiKey: string; llmApiKey: string };
 
 export function assertNotRoot(): void {
-  if (process.getuid!() === 0) throw new Error('root では動かせません。root でないユーザーで起動してください');
+  if (process.getuid!() === 0) throw new Error('root では実行できません。root 以外のユーザーで実行してください');
 }
 
 function requiredVariable(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name];
-  if (!value?.trim()) throw new Error(`環境変数 ${name} がありません`);
-  if (value !== value.trim()) throw new Error(`環境変数 ${name} の前後に空白や改行があります。取り除いて起動してください`);
+  if (!value?.trim()) throw new Error(`環境変数 ${name} が設定されていません`);
+  if (value !== value.trim()) throw new Error(`環境変数 ${name} の前後に空白や改行が含まれています。取り除いてから起動してください`);
   return value;
 }
 
@@ -23,7 +23,7 @@ export async function loadConfig(directory: string): Promise<Config> {
   const configPath = join(directory, CONFIG_FILE);
   const configText = await readIfExists(configPath);
   if (configText === undefined) {
-    throw new Error(`設定ファイルがありません: ${configPath}\nbacklog-agent-runner init で作れます`);
+    throw new Error(`設定ファイルが見つかりません: ${configPath}\nbacklog-agent-runner init で作成できます`);
   }
   return parseConfig(configText);
 }

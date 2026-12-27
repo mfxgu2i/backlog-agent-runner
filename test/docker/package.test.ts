@@ -41,7 +41,7 @@ describe('npm のパッケージ', { timeout: 300_000 }, () => {
     const command = join(directory, 'node_modules', '.bin', 'backlog-agent-runner');
     await assert.rejects(
       run(command, ['start'], { env: { PATH: process.env.PATH, HOME: directory } }),
-      (error: any) => error.code === 1 && /設定ファイルがありません/.test(error.stderr),
+      (error: any) => error.code === 1 && /設定ファイルが見つかりません/.test(error.stderr),
     );
   });
 

@@ -55,7 +55,7 @@ export class Git {
     const [major = 0, minor = 0] = (/\d+\.\d+/.exec(version)?.[0] ?? '').split('.').map(Number);
     const required = REQUIRED_VERSION;
     if (major > required.major || (major === required.major && minor >= required.minor)) return;
-    throw new Error(`Git ${required.major}.${required.minor} 以降が必要です（いまは ${version}）`);
+    throw new Error(`Git ${required.major}.${required.minor} 以降が必要です（現在は ${version}）`);
   }
 
   async connectWithTerminal(url: string): Promise<void> {
@@ -147,7 +147,7 @@ export class Git {
     if (!included) return;
     throw new Error([
       'コミットに LLM の API キーが含まれているので、push しませんでした。',
-      'API キーをコミットに含めないようにコメントで頼み、担当者を AI アカウントに戻してください。今回のコミットは残っていません。',
+      'API キーをコミットに含めないようにコメントで頼み、担当者をエージェント用アカウントに戻してください。今回のコミットは残っていません。',
     ].join('\n'));
   }
 

@@ -78,6 +78,18 @@ test('標準の答えがなく、空白だけなら、もう一度質問する',
   assert.equal(await answer, 'SITE');
 });
 
+test('質問の頭に ? を付ける', async () => {
+  for (const [question, asked, typed] of [
+    ['ブランチ', () => prompter.ask('ブランチ'), 'main'], ['API キー', () => prompter.secret('API キー'), 'sk'],
+    ['リポジトリ', () => prompter.choose('リポジトリ', ['website']), '1'],
+  ] as const) {
+    const answer = asked();
+    input.write(`${typed}\r`);
+    await answer;
+    assert.ok(shown().includes(`? ${question}`), shown());
+  }
+});
+
 test('一覧にない番号なら、もう一度質問する', async () => {
   const answer = prompter.choose('リポジトリ', ['website', 'shop']);
   input.write('3\r');

@@ -1,6 +1,7 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { logger } from '../logger.ts';
 import { BacklogClient } from './backlog.ts';
 import type { ProjectConfig } from './config.ts';
 import { checkDocker, removeContainersBeforeExit, removeLeftoverContainers } from './container.ts';
@@ -17,16 +18,14 @@ import { assertNotRoot, loadSettings } from './settings.ts';
 import { clearCurrentIssue, clearReady, writeCurrentIssue, writeReady } from './state-files.ts';
 import { createSteps } from './steps.ts';
 
-export const log = (message: string) => console.error(`${new Date().toISOString()} ${message}`);
-
 function exitOnSignal(git: Git, label: string): void {
   const exit = (signal: NodeJS.Signals) => {
-    log(`${signal} を受けたので、Git を止め、コンテナを消して終わります`);
+    logger.info('stop', `${signal} を受信したため、Git を停止し、コンテナを削除して終了します`);
     try {
       git.killRunning();
       removeContainersBeforeExit(label);
     } catch (error) {
-      log(`片付けに失敗しました: ${messageOf(error)}`);
+      logger.error('stop', `終了処理に失敗しました: ${messageOf(error)}`);
       process.exit(1);
     }
     process.exit(0);
@@ -41,7 +40,7 @@ async function assertBranchesExist(client: BacklogClient, git: Git, project: Pro
   for (const name of [project.baseBranch, project.targetBranch]) {
     if (branches.includes(name)) continue;
     throw new Error(
-      `Backlog Git の ${project.repository} に ${name} ブランチがありません。設定の baseBranch と targetBranch を確かめてください`,
+      `Backlog Git の ${project.repository} に ${name} ブランチがありません。設定の baseBranch と targetBranch を確認してください`,
     );
   }
 }
@@ -55,13 +54,14 @@ export async function start({ directory, env, backlogBaseUrl }: {
   const git = new Git();
   await git.assertSupported();
   await checkDocker();
-  if (!acquireLock(directory)) throw new Error('すでに動いています。同じユーザーで2つ同時には動かせません');
+  if (!acquireLock(directory)) throw new Error('すでに起動しています。同じユーザーで同時に2つは起動できません');
   await clearReady(config.dataDir);
 
   const client = new BacklogClient({
     baseUrl: backlogBaseUrl ?? `https://${config.backlog.host}`, apiKey: backlogApiKey,
   });
   const ai = await client.getMyself();
+  logger.success('account', `エージェント用アカウント: ${ai.name}`);
   const projects: { id: number; config: ProjectConfig }[] = [];
   for (const project of config.projects) {
     projects.push({ id: (await client.getProject(project.key)).id, config: project });
@@ -74,18 +74,19 @@ export async function start({ directory, env, backlogBaseUrl }: {
   for (const each of [work, join(config.dataDir, 'logs')]) await mkdir(each, { recursive: true });
   for (const name of await readdir(work)) await removeTree(join(work, name));
 
-  await reportInterrupted({ client, ai, directory, log });
+  await reportInterrupted({ client, ai, directory, log: (message) => logger.warn('work', message) });
 
   for (const project of config.projects) await assertBranchesExist(client, git, project);
+  logger.info('image', 'イメージを準備しています...');
   const images = await prepareImages({ directory, config });
   const steps = createSteps({ client, git, config, images, ai, llmApiKey, label });
   await writeReady(config.dataDir, ai.name);
-  log(`依頼を待ちます（アカウント: ${ai.name}、プロジェクト: ${config.projects.map(({ key }) => key).join(', ')}）`);
+  logger.success('ready', `依頼の受け付けを開始しました（プロジェクト: ${config.projects.map(({ key }) => key).join(', ')}）`);
 
   return runLoop({
     findNext: () => findNext(client, { projects, ai }),
     async work(request) {
-      log(`${request.issue.issueKey} の作業を始めます`);
+      logger.info('work', `${request.issue.issueKey} の作業を開始します`);
       await assertImageExists(images.get(request.project.key)!);
       await writeCurrentIssue(directory, request.issue.issueKey);
       await processIssue(request, {
@@ -95,13 +96,13 @@ export async function start({ directory, env, backlogBaseUrl }: {
           await clearCurrentIssue(directory);
         },
       }, config.limits);
-      log(`${request.issue.issueKey} の作業を終えました`);
+      logger.info('work', `${request.issue.issueKey} の作業が終了しました`);
     },
     async releaseWithoutRequester(issue) {
-      log(`${issue.issueKey} は依頼者が分からないので、担当者を外します`);
+      logger.warn('work', `${issue.issueKey} は依頼者が分からないため、担当者を外します`);
       await client.commentAndAssign(issue.issueKey, NO_REQUESTER_COMMENT, null);
     },
     sleep: () => sleep(config.pollSeconds * 1000),
-    log,
+    log: (message) => logger.warn('poll', message),
   });
 }

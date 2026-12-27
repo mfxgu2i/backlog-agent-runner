@@ -10,7 +10,7 @@ export const NO_REQUESTER_COMMENT =
 export const INTERRUPTED_COMMENT = [
   '作業か報告の途中で常駐プロセスが止まったので、この依頼を最後まで進められませんでした。',
   'PR ができているか、更新されていることがあります。',
-  'もう一度頼むときは、担当者を AI アカウントに戻してください。',
+  'もう一度頼むときは、担当者をエージェント用アカウントに戻してください。',
 ].join('\n');
 
 export const INTERRUPTED_WITHOUT_REQUESTER_COMMENT =
@@ -46,7 +46,7 @@ export function commentFor(outcome: Outcome): string {
       return `${headline}\n\n${outcome.report}`;
     }
     case 'question':
-      return `確認したいことがあります。コメントで答えて、担当者を AI アカウントに戻してください。\n\n${outcome.question}`;
+      return `確認したいことがあります。コメントで答えて、担当者をエージェント用アカウントに戻してください。\n\n${outcome.question}`;
     case 'failure': {
       const pushed = outcome.stage === 'PR の作成か更新'
         ? '\n課題用ブランチへの push は済んでいます。PR の状態を確かめてください。'

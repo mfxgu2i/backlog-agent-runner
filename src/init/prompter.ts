@@ -1,11 +1,11 @@
 import { createInterface } from 'node:readline';
 import { Writable, type Readable } from 'node:stream';
+import { styleText } from 'node:util';
 
 export type Prompter = {
   ask(question: string, defaultAnswer?: string): Promise<string>;
   secret(question: string): Promise<string>;
   choose(question: string, options: string[]): Promise<number>;
-  say(message: string): void;
 };
 
 export class PromptClosedError extends Error {}
@@ -14,6 +14,7 @@ const discardingOutput = () => new Writable({ write: (_chunk, _encoding, done) =
 
 export function terminalPrompter(input: Readable, output: Writable): Prompter {
   const say = (message: string) => void output.write(`${message}\n`);
+  const mark = styleText('green', '?', { stream: output });
 
   function readAnswer(prompt: string, { hidden }: { hidden: boolean }): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -21,7 +22,7 @@ export function terminalPrompter(input: Readable, output: Writable): Prompter {
       if (hidden) output.write(prompt);
       const cancel = () => {
         say('');
-        reject(new PromptClosedError('入力が途中で終わりました'));
+        reject(new PromptClosedError('入力が中断されました'));
       };
       terminal.once('close', cancel);
       terminal.question(hidden ? '' : prompt, (answer) => {
@@ -41,15 +42,14 @@ export function terminalPrompter(input: Readable, output: Writable): Prompter {
   }
 
   return {
-    say,
     async ask(question, defaultAnswer) {
-      if (defaultAnswer === undefined) return readRequired(`${question}: `, { hidden: false });
-      return (await readAnswer(`${question} [${defaultAnswer}]: `, { hidden: false })) || defaultAnswer;
+      if (defaultAnswer === undefined) return readRequired(`${mark} ${question}: `, { hidden: false });
+      return (await readAnswer(`${mark} ${question} [${defaultAnswer}]: `, { hidden: false })) || defaultAnswer;
     },
-    secret: (question) => readRequired(`${question}（入力は表示しません）: `, { hidden: true }),
+    secret: (question) => readRequired(`${mark} ${question}（入力内容は表示されません）: `, { hidden: true }),
     async choose(question, options) {
       for (;;) {
-        say([question, ...options.map((option, index) => `  ${index + 1}) ${option}`)].join('\n'));
+        say([`${mark} ${question}`, ...options.map((option, index) => `  ${index + 1}) ${option}`)].join('\n'));
         const index = Number(await readRequired('番号: ', { hidden: false })) - 1;
         if (options[index] !== undefined) return index;
       }

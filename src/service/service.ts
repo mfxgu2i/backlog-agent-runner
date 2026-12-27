@@ -9,9 +9,8 @@ import { acquireLock } from '../daemon/lock.ts';
 import { tailOf } from '../daemon/output-text.ts';
 import type { Settings } from '../daemon/settings.ts';
 import { clearReady, readReady } from '../daemon/state-files.ts';
+import type { Logger } from '../logger.ts';
 import type { ServiceManager } from './manager.ts';
-
-type Print = (message: string) => void;
 
 const READY_TIMEOUT_MS = 120_000;
 const READY_INTERVAL_MS = 500;
@@ -31,21 +30,22 @@ async function waitUntilReady(manager: ServiceManager, dataDir: string, timeoutM
     if (account !== undefined) return account;
     await sleep(READY_INTERVAL_MS);
   }
-  throw new Error(`${timeoutMs / 1000}秒待っても、常駐プロセスが依頼を待ち始めません`);
+  throw new Error(`${timeoutMs / 1000}秒待っても、サービスが依頼の受け付けを開始しませんでした`);
 }
 
 function assertNotStartedByHand(directory: string): void {
   const lock = acquireLock(directory);
-  if (!lock) throw new Error('start が別に動いています。止めてから、もう一度 service install を実行してください');
+  if (!lock) throw new Error('start がすでに実行されています。停止してから、もう一度 service install を実行してください');
   lock.release();
 }
 
-export async function installService({ settings, manager, command, path, readyTimeoutMs = READY_TIMEOUT_MS, print }: {
-  settings: Settings; manager: ServiceManager; command: string[]; path: string; readyTimeoutMs?: number; print: Print;
+export async function installService({ settings, manager, command, path, readyTimeoutMs = READY_TIMEOUT_MS, logger }: {
+  settings: Settings; manager: ServiceManager; command: string[]; path: string; readyTimeoutMs?: number; logger: Logger;
 }): Promise<void> {
   const { directory, config: { dataDir } } = settings;
   const logFile = serviceLog(dataDir);
   await manager.assertAvailable();
+  logger.info('image', 'イメージを準備しています...');
   await prepareImages(settings);
   await manager.unregister();
   assertNotStartedByHand(directory);
@@ -54,14 +54,15 @@ export async function installService({ settings, manager, command, path, readyTi
   await mkdir(logDirectory(dataDir), { recursive: true });
   await appendFile(logFile, '');
   const { size: previousSize } = await stat(logFile);
+  logger.info('service', 'サービスを登録し、起動の完了を待っています...');
   let account: string;
   try {
     await manager.register({ command, path, logFile });
     account = await waitUntilReady(manager, dataDir, readyTimeoutMs);
   } catch (error) {
     const cleanup = await manager.unregister().then(
-      () => '常駐を止め、登録を消しました。',
-      (failure: unknown) => `常駐を止めて登録を消すこともできませんでした: ${messageOf(failure)}\n`,
+      () => 'サービスを停止し、登録を解除しました。',
+      (failure: unknown) => `サービスの停止と登録の解除もできませんでした: ${messageOf(failure)}\n`,
     );
     const log = await text(createReadStream(logFile, { start: previousSize }));
     throw new Error(
@@ -70,32 +71,28 @@ export async function installService({ settings, manager, command, path, readyTi
     );
   }
 
-  print([
-    '常駐を登録し、依頼を待ち始めました。',
-    `アカウント: ${account}`,
-    `ログ: ${logFile}`,
-    '止めるには、次のコマンドを実行してください。',
-    '  backlog-agent-runner service uninstall',
-  ].join('\n'));
+  logger.success('service', 'サービスを登録し、依頼の受け付けを開始しました');
+  logger.info('account', `エージェント用アカウント: ${account}`);
+  logger.info('log', `ログファイル: ${logFile}`);
+  logger.info('stop', '停止するには、次のコマンドを実行してください\n  backlog-agent-runner service uninstall');
   const advice = await manager.advice();
-  if (advice) print(advice);
+  if (advice) logger.warn('service', advice);
 }
 
-export async function printServiceStatus({ dataDir, manager, print }: {
-  dataDir: string; manager: ServiceManager; print: Print;
+export async function printServiceStatus({ dataDir, manager, logger }: {
+  dataDir: string; manager: ServiceManager; logger: Logger;
 }): Promise<void> {
-  const describe = async () => {
-    if (!await manager.isRegistered()) return '常駐は登録されていません。';
-    const account = await waitingAccount(manager, dataDir);
-    if (account === undefined) return '常駐は登録されていますが、動いていないか、起動に失敗しています。';
-    return `常駐は動いています（アカウント: ${account}）。`;
-  };
-  print(`${await describe()}\nログ: ${serviceLog(dataDir)}`);
+  const isRegistered = await manager.isRegistered();
+  const account = isRegistered ? await waitingAccount(manager, dataDir) : undefined;
+  if (!isRegistered) logger.info('service', 'サービスは登録されていません');
+  else if (account === undefined) logger.warn('service', 'サービスは登録されていますが、起動していないか、起動に失敗しています');
+  else logger.success('service', `サービスは稼働中です（エージェント用アカウント: ${account}）`);
+  logger.info('log', `ログファイル: ${serviceLog(dataDir)}`);
 }
 
-export async function uninstallService({ directory, manager, print }: {
-  directory: string; manager: ServiceManager; print: Print;
+export async function uninstallService({ directory, manager, logger }: {
+  directory: string; manager: ServiceManager; logger: Logger;
 }): Promise<void> {
   await manager.unregister();
-  print(`常駐を止め、登録を消しました。設定とログは ${directory} に残しています。`);
+  logger.success('service', `サービスを停止し、登録を解除しました。設定とログは ${directory} に残っています`);
 }

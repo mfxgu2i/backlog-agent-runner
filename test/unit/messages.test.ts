@@ -42,7 +42,7 @@ test('変更なし、質問、失敗を伝える', () => {
   );
   assert.equal(
     commentFor({ kind: 'question', question: '質問' }),
-    '確認したいことがあります。コメントで答えて、担当者を AI アカウントに戻してください。\n\n質問',
+    '確認したいことがあります。コメントで答えて、担当者をエージェント用アカウントに戻してください。\n\n質問',
   );
   assert.equal(
     commentFor({ kind: 'failure', stage: 'push', reason: '原因' }),

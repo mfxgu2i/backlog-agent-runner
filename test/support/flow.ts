@@ -132,7 +132,7 @@ export async function setUp(
 
     async finished(target: Issue, times = 1): Promise<void> {
       await until(`${target.issueKey} の作業が${times}回終わる`,
-        () => output.split(`${target.issueKey} の作業を終えました`).length > times);
+        () => output.split(`${target.issueKey} の作業が終了しました`).length > times);
     },
 
     async assertNothingLeft(): Promise<void> {
