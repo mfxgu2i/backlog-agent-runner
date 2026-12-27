@@ -10,6 +10,7 @@ import { writeDocumentIndex } from './documents.ts';
 import { messageOf } from './error-message.ts';
 import type { Git } from './git.ts';
 import { RequestInbox } from './inbox.ts';
+import { createLookup } from './lookup.ts';
 import { writeMaterials } from './materials.ts';
 import { commentFor, lateCommentsNotice, pullRequestDescription, START_COMMENT } from './messages.ts';
 import { stripControlCharacters } from './output-text.ts';
@@ -116,6 +117,9 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
             repository: workspace.repo, branch: workspace.branch, outputDirectory: workspace.bundle,
           });
         },
+        lookup: request.project.projectSearch
+          ? createLookup({ client, projectId: request.issue.projectId, log: workspace.log })
+          : undefined,
       });
       const { exitCode, timedOut } = await runUntilAccepted(inbox, {
         ...containerFor('work', request, workspace),

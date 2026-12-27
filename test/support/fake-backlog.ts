@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
-import type { Comment, DocumentNode, Issue, TextFormat, User } from '../../src/daemon/backlog.ts';
+import type { Comment, Document, DocumentNode, Issue, TextFormat, User } from '../../src/daemon/backlog.ts';
 import type { PullRequestComment } from '../../src/daemon/pull-requests.ts';
 import { AI, issue, pullRequest, type LinkedPullRequest } from './fixtures.ts';
 
@@ -29,6 +29,7 @@ export class FakeBacklog {
   repositories = new Map([['PROJ', ['website']]]);
   sshUrl = 'example@example.git.backlog.jp:/PROJ/website.git';
   useDocument = true;
+  documents: Document[] = [];
   activeDocuments: DocumentNode[] | undefined = [];
   trashedDocuments: DocumentNode[] = [];
   minIdIsInclusive = false;
@@ -120,8 +121,21 @@ export class FakeBacklog {
         trashTree: { id: 'Trash', children: this.trashedDocuments },
       });
     }
+    const projectIds = params.getAll('projectId[]').map(Number);
+    const keyword = params.get('keyword');
+    if (route === 'GET /documents') {
+      return send(response, 200, page(this.documents.filter((each) =>
+        projectIds.includes(each.projectId) && `${each.title}\n${each.plain}`.includes(keyword ?? ''))));
+    }
+    if ((match = /^GET \/documents\/([^/]+)$/.exec(route))) {
+      const found = this.documents.find((each) => each.id === match?.[1]);
+      return found ? send(response, 200, found) : send(response, 404, { errors: [{ message: 'ドキュメントがありません' }] });
+    }
+    if (route === 'GET /issues' && keyword !== null) {
+      return send(response, 200, page(this.issues.filter((each) =>
+        projectIds.includes(each.projectId) && `${each.summary}\n${each.description}`.includes(keyword))));
+    }
     if (route === 'GET /issues') {
-      const projectIds = params.getAll('projectId[]').map(Number);
       const assigneeIds = params.getAll('assigneeId[]').map(Number);
       return send(response, 200, page((this.staleList ?? this.issues).filter((each) =>
         projectIds.includes(each.projectId) && each.assignee !== null && assigneeIds.includes(each.assignee.id))));
@@ -134,7 +148,7 @@ export class FakeBacklog {
       const target = this.issues.find((each) => each.issueKey === match?.[1]);
       if (!target) return send(response, 404, { errors: [{ message: '課題がありません' }] });
       this.updates.push(body);
-      if (body.statusId !== undefined) target.status = { id: Number(body.statusId) };
+      if (body.statusId !== undefined) target.status = { id: Number(body.statusId), name: '処理中' };
       if (!this.ignoreAssigneeChange && body.assigneeId !== undefined) {
         const id = Number(body.assigneeId);
         target.assignee = body.assigneeId === ''

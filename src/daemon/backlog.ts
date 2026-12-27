@@ -4,14 +4,15 @@ import { hideSecret } from './secret.ts';
 export type TextFormat = 'markdown' | 'backlog';
 export type User = { id: number; name: string };
 export type Issue = {
-  id: number; projectId: number; issueKey: string; summary: string; description: string;
-  status: { id: number }; assignee: User | null; created: string; createdUser: User | null;
-  attachments: { id: number; name: string }[];
+  id: number; projectId: number; issueKey: string; summary: string; description: string | null;
+  status: { id: number; name: string }; assignee: User | null; created: string; createdUser: User | null;
+  attachments: { id: number; name: string }[]; updated: string;
 };
 export type Comment = {
   id: number; content: string | null; created: string; createdUser: User | null;
   changeLog: { field: string; newValue: string | null; originalValue: string | null }[];
 };
+export type Document = { id: string; projectId: number; title?: string; plain?: string; updated: string };
 export type DocumentNode = { id: string; name?: string; children?: DocumentNode[] };
 export type PullRequest = {
   number: number; summary: string; description: string; branch: string; base: string;
@@ -80,6 +81,25 @@ export class BacklogClient {
 
   getIssue(issueKey: string): Promise<Issue> {
     return this.#json('GET', `/api/v2/issues/${issueKey}`);
+  }
+
+  searchIssues(projectId: number, keyword: string, count: number): Promise<Issue[]> {
+    return this.#json('GET', '/api/v2/issues', {
+      query: [
+        ['projectId[]', String(projectId)], ['keyword', keyword],
+        ['sort', 'updated'], ['order', 'desc'], ['count', String(count)],
+      ],
+    });
+  }
+
+  searchDocuments(projectId: number, keyword: string, count: number): Promise<Document[]> {
+    return this.#json('GET', '/api/v2/documents', {
+      query: [['projectId[]', String(projectId)], ['keyword', keyword], ['offset', '0'], ['count', String(count)]],
+    });
+  }
+
+  getDocument(id: string): Promise<Document> {
+    return this.#json('GET', `/api/v2/documents/${id}`);
   }
 
   getIssueComments(issueKey: string): Promise<Comment[]> {

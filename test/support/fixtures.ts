@@ -1,4 +1,4 @@
-import type { Comment, Issue, PullRequest, User } from '../../src/daemon/backlog.ts';
+import type { Comment, Document, Issue, PullRequest, User } from '../../src/daemon/backlog.ts';
 import type { ProjectConfig } from '../../src/daemon/config.ts';
 import type { IssueRequest } from '../../src/daemon/process-issue.ts';
 import type { PullRequestComment } from '../../src/daemon/pull-requests.ts';
@@ -19,8 +19,16 @@ export function issue(overrides: Partial<Issue> = {}): Issue {
   const id = nextId();
   return {
     id, projectId: 1, issueKey: `PROJ-${id}`, summary: '件名', description: '本文',
-    status: { id: 1 }, assignee: AI, created: '2025-12-31T00:00:00Z', createdUser: null, attachments: [],
+    status: { id: 1, name: '未対応' }, assignee: AI, created: '2025-12-31T00:00:00Z', createdUser: null, attachments: [],
+    updated: '2026-01-01T00:00:00Z',
     ...overrides,
+  };
+}
+
+export function document(overrides: Partial<Document> = {}): Document {
+  return {
+    id: nextId().toString(16).padStart(32, '0'), projectId: 1, title: '題名', plain: '本文',
+    updated: '2026-01-01T00:00:00Z', ...overrides,
   };
 }
 

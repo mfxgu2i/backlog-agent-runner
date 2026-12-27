@@ -51,7 +51,7 @@ test('依頼者が分からなければ、担当者を外して報告する', as
 });
 
 for (const [name, overrides] of [
-  ['担当者が変わっていれば', { assignee: requester }], ['完了していれば', { status: { id: 4 } }],
+  ['担当者が変わっていれば', { assignee: requester }], ['完了していれば', { status: { id: 4, name: '完了' } }],
 ] as const) {
   test(`${name}、何も書かずにファイルを消す`, async () => {
     backlog.issues = [issue({ issueKey: 'PROJ-1', createdUser: requester, ...overrides })];

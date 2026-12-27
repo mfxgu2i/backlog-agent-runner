@@ -11,6 +11,7 @@ import { lateCommentsNotice, START_COMMENT } from '../../src/daemon/messages.ts'
 import type { IssueRequest, Steps } from '../../src/daemon/process-issue.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { createSteps } from '../../src/daemon/steps.ts';
+import type { SubmitRequest } from '../../src/shared/exchange.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, comment, issue, issueRequest, pullRequest, pullRequestComment, requester } from '../support/fixtures.ts';
 import { commitFile, createRemote, git } from '../support/git.ts';
@@ -335,9 +336,37 @@ test('コンテナが終わる直前の要求も受け付ける', async () => {
   assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: 1, timedOut: false, cancelled: false });
 });
 
+const searchThenSubmit = `
+  (async () => {
+    const response = request({ tool: 'search_project', arguments: { keyword: '公開' } }, '22222222-2222-4222-8222-222222222222.json');
+    await responded(response);
+    await start();
+    request({ tool: 'submit', arguments: { title: '件名', description: '説明', report: fs.readFileSync(response, 'utf8'), openItems: [] } });
+    setInterval(() => {}, 1000);
+  })();
+`;
+
+for (const [name, projectSearch, accepted, pattern] of [
+  ['調べられるプロジェクトでは、結果を返して作業を続けさせる', true, true, /公開の手順/],
+  ['調べられないプロジェクトでは、直接置かれた要求も、探さずに断る', false, false, /調べられません/],
+] as const) {
+  test(name, async () => {
+    request.project = { ...request.project, projectSearch };
+    backlog.issues.push(issue({ summary: '公開の手順' }));
+    const { workspace } = await prepare();
+    await useDocker(searchThenSubmit);
+    const { accepted: submission } = await steps.runAgent(request, workspace);
+    assert.equal(submission?.tool, 'submit');
+    const response = JSON.parse((submission as SubmitRequest).arguments.report);
+    assert.equal(response.accepted, accepted);
+    assert.match(response.message, pattern);
+    assert.equal(backlog.requests.some((each) => each.query.keyword !== undefined), projectSearch);
+  });
+}
+
 const alice = { id: 30, name: 'alice' };
 const reassign = () => (request.issue.assignee = alice);
-const close = () => (request.issue.status = { id: 4 });
+const close = () => (request.issue.status = { id: 4, name: '完了' });
 
 for (const [name, change] of [['担当者が変わったら', reassign], ['課題が完了したら', close]] as const) {
   test(`作業中に${name}、時間切れを待たずにコンテナを止める`, { timeout: 20_000 }, async () => {

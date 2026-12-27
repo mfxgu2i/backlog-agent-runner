@@ -44,6 +44,7 @@ beforeEach(async () => {
       return undefined;
     },
     findProblem: async () => undefined,
+    lookup: undefined,
   });
   client = new Client({ name: 'test', version: '0.0.0' });
   await client.connect(

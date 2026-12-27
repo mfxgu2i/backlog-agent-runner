@@ -23,18 +23,31 @@ const askShape = {
   question: text.max(10_000).describe('依頼者への質問。何が分からず、何を決めてほしいのかを書く。'),
 };
 
+const searchShape = {
+  keyword: text.max(200).describe('探す語。200文字まで。'),
+};
+const readShape = {
+  id: z.string()
+    .regex(/^([A-Z][A-Z0-9_]*-\d+|[0-9a-f]{32})$/, '課題キーか、ドキュメントの ID を指定してください')
+    .describe('課題キーか、ドキュメントの ID。'),
+  start: z.int().min(0).default(0).describe('読み始める位置。続きを読むときに、前の結果にある値を渡す。'),
+};
+
 export const requestSchema = z.discriminatedUnion('tool', [
   z.strictObject({ tool: z.literal('start'), arguments: z.strictObject({}) }),
   z.strictObject({ tool: z.literal('submit'), arguments: z.strictObject(submitShape) }),
   z.strictObject({ tool: z.literal('ask'), arguments: z.strictObject(askShape) }),
+  z.strictObject({ tool: z.literal('search_project'), arguments: z.strictObject(searchShape) }),
+  z.strictObject({ tool: z.literal('read_project'), arguments: z.strictObject(readShape) }),
 ]);
 
 export type AgentRequest = z.infer<typeof requestSchema>;
 export type SubmitRequest = Extract<AgentRequest, { tool: 'submit' }>;
-export type ResultRequest = Exclude<AgentRequest, { tool: 'start' }>;
+export type LookupRequest = Extract<AgentRequest, { tool: 'search_project' | 'read_project' }>;
+export type ResultRequest = Exclude<AgentRequest, { tool: 'start' } | LookupRequest>;
 export type AgentResponse = { accepted: boolean; message: string };
 
-export const tools: Record<AgentRequest['tool'], { description: string; inputSchema: z.ZodRawShape }> = {
+export const tools: Record<Exclude<AgentRequest, LookupRequest>['tool'], { description: string; inputSchema: z.ZodRawShape }> = {
   start: {
     description: '作業を始めることを伝える。課題が「処理中」になり、作業を始めたことが依頼者に伝わる。',
     inputSchema: {},

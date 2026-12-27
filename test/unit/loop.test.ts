@@ -150,7 +150,7 @@ for (const [name, createdUser] of [['依頼者が分かる', requester], ['依�
   for (const [state, current] of [
     ['担当者が依頼者に戻った', { assignee: requester }],
     ['担当者が外れた', { assignee: null }],
-    ['完了した', { status: { id: 4 } }],
+    ['完了した', { status: { id: 4, name: '完了' } }],
   ] as const) {
     test(`${name}課題で、一覧が古いままでも、${state}課題は作業もコメントもせずに待つ`, async () => {
       const target = issue({ createdUser });

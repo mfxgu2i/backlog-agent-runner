@@ -4,6 +4,9 @@ import type { DocumentNode } from './backlog.ts';
 
 export const UNTITLED = '（題名なし）';
 
+export const documentIdsOf = (documents: DocumentNode[]): string[] =>
+  documents.flatMap(({ id, children = [] }) => [id, ...documentIdsOf(children)]);
+
 const indexLines = (documents: DocumentNode[], indent = ''): string[] =>
   documents.flatMap(({ id, name, children = [] }) =>
     [`${indent}- ${id} ${name || UNTITLED}`, ...indexLines(children, `${indent}  `)]);

@@ -27,7 +27,7 @@ function truncate(text: string, maxBytes: number): string {
   return result;
 }
 
-const localTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZoneName: 'longOffset' });
+export const localTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZoneName: 'longOffset' });
 
 export const commentTexts = (comments: Comment[]) => comments
   .filter((comment) => comment.content)

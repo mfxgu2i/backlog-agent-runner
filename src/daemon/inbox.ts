@@ -2,18 +2,22 @@ import { constants } from 'node:fs';
 import { open, readdir, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { requestSchema, type AgentRequest, type AgentResponse, type ResultRequest } from '../shared/exchange.ts';
+import {
+  requestSchema, type AgentRequest, type AgentResponse, type LookupRequest, type ResultRequest,
+} from '../shared/exchange.ts';
 import { messageOf } from './error-message.ts';
 import { replaceFile } from './files.ts';
 
 const REQUEST_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
 const MAX_BYTES = 256 * 1024;
-const MAX_REQUESTS = 100;
+const MAX_REQUESTS = 200;
 const japanese = z.locales.ja().localeError;
 
+export type Lookup = (request: LookupRequest) => Promise<AgentResponse>;
 type Handlers = {
   start(): Promise<string | undefined>;
   findProblem(request: ResultRequest): Promise<string | undefined>;
+  lookup: Lookup | undefined;
 };
 type Parsed = { request: AgentRequest } | { problem: string };
 
@@ -49,6 +53,11 @@ export class RequestInbox {
       return { accepted: false, message: 'すでに別の要求を受け付けています。作業を終えてください。' };
     }
     const { request } = parsed;
+    if (request.tool === 'search_project' || request.tool === 'read_project') {
+      return this.#handlers.lookup
+        ? this.#handlers.lookup(request)
+        : { accepted: false, message: 'このプロジェクトでは、過去の課題とドキュメントを調べられません。' };
+    }
     if (request.tool === 'start') return this.#start();
     if (request.tool === 'submit' && !this.#started) {
       return { accepted: false, message: '着手をまだ伝えていません。先に start を呼んでから、もう一度 submit を呼んでください。' };

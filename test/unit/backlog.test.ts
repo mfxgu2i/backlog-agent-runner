@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { inspect } from 'node:util';
 import { BacklogClient, isOpen, pullRequestsPath } from '../../src/daemon/backlog.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
-import { AI, comment, issue, project, pullRequest } from '../support/fixtures.ts';
+import { AI, comment, document, issue, project, pullRequest } from '../support/fixtures.ts';
 
 let backlog: FakeBacklog;
 let client: BacklogClient;
@@ -22,7 +22,7 @@ const failsWith = (pattern: RegExp) => (error: Error) => {
 };
 
 test('完了していない課題のうち、更新が最も古いものを選ぶ', async () => {
-  backlog.issues = [issue({ issueKey: 'PROJ-1', status: { id: 4 } }), issue({ issueKey: 'PROJ-2' }), issue({ issueKey: 'PROJ-3' })];
+  backlog.issues = [issue({ issueKey: 'PROJ-1', status: { id: 4, name: '完了' } }), issue({ issueKey: 'PROJ-2' }), issue({ issueKey: 'PROJ-3' })];
   assert.equal((await client.findOldestOpenIssue([1], AI.id))?.issueKey, 'PROJ-2');
   assert.deepEqual(backlog.lastQuery('/issues'), {
     'projectId[]': '1', 'assigneeId[]': String(AI.id), sort: 'updated', order: 'asc', count: '100', offset: '0',
@@ -30,14 +30,14 @@ test('完了していない課題のうち、更新が最も古いものを選�
 });
 
 test('完了した課題が100件より多くても、次のページから選ぶ', async () => {
-  backlog.issues = [...Array.from({ length: 100 }, () => issue({ status: { id: 4 } })), issue({ issueKey: 'PROJ-200' })];
+  backlog.issues = [...Array.from({ length: 100 }, () => issue({ status: { id: 4, name: '完了' } })), issue({ issueKey: 'PROJ-200' })];
   assert.equal((await client.findOldestOpenIssue([1], AI.id))?.issueKey, 'PROJ-200');
 });
 
 test('複数のプロジェクトをまとめて探し、なければ undefined を返す', async () => {
   backlog.issues = [issue({ projectId: 2, issueKey: 'OTHER-1' })];
   assert.equal((await client.findOldestOpenIssue([1, 2], AI.id))?.issueKey, 'OTHER-1');
-  backlog.issues = [issue({ status: { id: 4 } })];
+  backlog.issues = [issue({ status: { id: 4, name: '完了' } })];
   assert.equal(await client.findOldestOpenIssue([1, 2], AI.id), undefined);
 });
 
@@ -223,4 +223,28 @@ test('ドキュメントの機能を使っていなければ、階層を取得�
   backlog.useDocument = false;
   assert.deepEqual(await client.getActiveDocuments(1), []);
   assert.equal(backlog.lastQuery('/documents/tree'), undefined);
+});
+
+test('課題を、語を含むものだけ、更新の新しい順に、指定した件数まで探す', async () => {
+  const target = issue({ description: '湯めぐりの手順' });
+  backlog.issues = [issue(), target];
+  assert.deepEqual(await client.searchIssues(1, '湯めぐり', 20), [target]);
+  assert.deepEqual(backlog.lastQuery('/issues'), {
+    'projectId[]': '1', keyword: '湯めぐり', sort: 'updated', order: 'desc', count: '20',
+  });
+});
+
+test('ドキュメントを、並べ方を指定せずに、指定した件数まで探す', async () => {
+  const target = document({ plain: '湯めぐりの手順' });
+  backlog.documents = [document(), target];
+  assert.deepEqual(await client.searchDocuments(1, '湯めぐり', 20), [target]);
+  assert.deepEqual(backlog.lastQuery('/documents'), {
+    'projectId[]': '1', keyword: '湯めぐり', offset: '0', count: '20',
+  });
+});
+
+test('ドキュメントを1件取得する', async () => {
+  const target = document();
+  backlog.documents = [document(), target];
+  assert.deepEqual(await client.getDocument(target.id), target);
 });

@@ -6,8 +6,9 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { RequestInbox } from '../../src/daemon/inbox.ts';
-import type { ResultRequest } from '../../src/shared/exchange.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { RequestInbox, type Lookup } from '../../src/daemon/inbox.ts';
+import type { AgentResponse, LookupRequest, ResultRequest } from '../../src/shared/exchange.ts';
 
 const submit = { tool: 'submit', arguments: { title: '件名', description: '説明', report: '報告', openItems: ['確認'] } };
 const start = { tool: 'start', arguments: {} };
@@ -23,10 +24,18 @@ let outside: string;
 let inbox: RequestInbox;
 let startResults: (string | undefined)[];
 let findProblem: (request: ResultRequest) => Promise<string | undefined>;
+let lookups: LookupRequest[];
+let lookup: Lookup;
+const found: AgentResponse = { accepted: true, message: '見つかりました' };
 
 beforeEach(async () => {
   startResults = [];
   findProblem = async () => undefined;
+  lookups = [];
+  lookup = async (request) => {
+    lookups.push(request);
+    return found;
+  };
   root = await mkdtemp(join(tmpdir(), 'inbox-'));
   requests = join(root, 'requests');
   responses = join(root, 'responses');
@@ -35,6 +44,7 @@ beforeEach(async () => {
   inbox = new RequestInbox({ requests, responses }, {
     start: async () => startResults.shift(),
     findProblem: (request) => findProblem(request),
+    lookup: (request) => lookup(request),
   });
   await put(START, JSON.stringify(start));
   await inbox.scan();
@@ -90,7 +100,7 @@ test('形の正しい要求でも、問題があれば理由を返して断り�
 });
 
 function newInbox(start: () => Promise<string | undefined>): RequestInbox {
-  return new RequestInbox({ requests, responses }, { start, findProblem: async () => undefined });
+  return new RequestInbox({ requests, responses }, { start, findProblem: async () => undefined, lookup: undefined });
 }
 
 test('着手を受け付けても結果とはみなさず、作業を続けるよう応答する', async () => {
@@ -258,15 +268,117 @@ for (const [name, openItems, field] of [
 
 const numbered = (number: number) => `${String(number).padStart(8, '0')}-1111-4111-8111-111111111111.json`;
 
-test('1件の依頼で処理する要求は100件までで、超えたら例外を投げる', async () => {
+test('1件の依頼で処理する要求は200件までで、超えたら例外を投げる', async () => {
   inbox = newInbox(async () => undefined);
-  for (let number = 0; number < 100; number += 1) await put(numbered(number), '{');
+  for (let number = 0; number < 200; number += 1) await put(numbered(number), '{');
   await inbox.scan();
   await inbox.scan();
-  assert.equal((await readdir(responses)).length, 100);
-  await put(numbered(100), JSON.stringify(submit));
-  await assert.rejects(inbox.scan(), /要求が100件を超えました/);
-  await assert.rejects(inbox.scan(), /要求が100件を超えました/);
-  assert.equal((await readdir(responses)).length, 100);
+  assert.equal((await readdir(responses)).length, 200);
+  await put(numbered(200), JSON.stringify(submit));
+  await assert.rejects(inbox.scan(), /要求が200件を超えました/);
+  await assert.rejects(inbox.scan(), /要求が200件を超えました/);
+  assert.equal((await readdir(responses)).length, 200);
   assert.equal(inbox.accepted, undefined);
+});
+
+const search = { tool: 'search_project', arguments: { keyword: '公開の手順' } };
+
+test('調べる要求には結果を応答として返し、作業を続けさせる', async () => {
+  await put(A, JSON.stringify(search));
+  await inbox.scan();
+  assert.deepEqual(lookups, [search]);
+  assert.deepEqual(await reply(A), found);
+  assert.equal(inbox.accepted, undefined);
+});
+
+for (const id of ['PROJ-12', 'PROJ_2-1', '01a2b3c4d5e6f708192a3b4c5d6e7f80']) {
+  test(`${id} を読む要求で start を省くと、0として扱う`, async () => {
+    await put(A, JSON.stringify({ tool: 'read_project', arguments: { id } }));
+    await inbox.scan();
+    assert.deepEqual(lookups, [{ tool: 'read_project', arguments: { id, start: 0 } }]);
+  });
+}
+
+for (const [field, tool, args] of [
+  ['keyword', 'search_project', { keyword: 'あ'.repeat(201) }],
+  ['keyword', 'search_project', { keyword: ' ' }],
+  ['id', 'read_project', { id: '../users/myself' }],
+  ['id', 'read_project', { id: 'PROJ-1/comments' }],
+  ['start', 'read_project', { id: 'PROJ-1', start: -1 }],
+  ['start', 'read_project', { id: 'PROJ-1', start: 0.5 }],
+] as const) {
+  test(`${field} の形が違う要求（${JSON.stringify(args).slice(0, 50)}）は、調べずに理由を返す`, async () => {
+    await put(A, JSON.stringify({ tool, arguments: args }));
+    await inbox.scan();
+    assert.deepEqual(lookups, []);
+    const { accepted, message } = await reply(A);
+    assert.equal(accepted, false);
+    assert.match(message, new RegExp(`arguments\\.${field}`));
+  });
+}
+
+test('着手を伝えていなくても、調べる要求は処理する', async () => {
+  inbox = new RequestInbox({ requests, responses }, {
+    start: async () => undefined, findProblem: async () => undefined, lookup: (request) => lookup(request),
+  });
+  await put(A, JSON.stringify(search));
+  await inbox.scan();
+  assert.deepEqual(await reply(A), found);
+});
+
+test('200文字の keyword は受け付ける', async () => {
+  await put(A, JSON.stringify({ tool: 'search_project', arguments: { keyword: 'あ'.repeat(200) } }));
+  await inbox.scan();
+  assert.equal(lookups.length, 1);
+});
+
+test('調べる要求が断られても、submit は受け付ける', async () => {
+  const refused: AgentResponse = { accepted: false, message: '調べられませんでした' };
+  lookup = async () => refused;
+  await put(A, JSON.stringify(search));
+  await inbox.scan();
+  assert.deepEqual(await reply(A), refused);
+  await put(B, JSON.stringify(submit));
+  await inbox.scan();
+  assert.deepEqual(inbox.accepted, submit);
+});
+
+test('submit を受け付けたあとは、調べる要求も断る', async () => {
+  await put(A, JSON.stringify(submit));
+  await inbox.scan();
+  await put(B, JSON.stringify(search));
+  await inbox.scan();
+  assert.deepEqual(lookups, []);
+  assert.equal((await reply(B)).accepted, false);
+});
+
+test('調べられないプロジェクトでは、調べる要求を断り、submit は受け付ける', async () => {
+  inbox = newInbox(async () => undefined);
+  await put(A, JSON.stringify(search));
+  await inbox.scan();
+  assert.deepEqual(await reply(A), {
+    accepted: false, message: 'このプロジェクトでは、過去の課題とドキュメントを調べられません。',
+  });
+  await put(START, JSON.stringify(start));
+  await inbox.scan();
+  await put(B, JSON.stringify(submit));
+  await inbox.scan();
+  assert.deepEqual(inbox.accepted, submit);
+});
+
+test('調べる要求は、同時に始めず1件ずつ処理する', async () => {
+  let running = 0;
+  let most = 0;
+  lookup = async () => {
+    running += 1;
+    most = Math.max(most, running);
+    await sleep(20);
+    running -= 1;
+    return found;
+  };
+  await put(A, JSON.stringify(search));
+  await put(B, JSON.stringify(search));
+  await inbox.scan();
+  assert.equal(most, 1);
+  assert.equal((await readdir(responses)).length, 2);
 });
