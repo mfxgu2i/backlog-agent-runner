@@ -13,7 +13,7 @@ import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { createSteps } from '../../src/daemon/steps.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, comment, issue, issueRequest, pullRequest, pullRequestComment, requester } from '../support/fixtures.ts';
-import { createRemote, git } from '../support/git.ts';
+import { commitFile, createRemote, git } from '../support/git.ts';
 
 const KEY = 'sk-test-0123456789';
 const submitted = { title: `件名 ${KEY}`, description: `説明 ${KEY}`, report: '報告', openItems: [] };
@@ -42,15 +42,9 @@ if (command === 'start') {
     const fields = Object.fromEntries(each.split(',').map((field) => field.split('=')));
     return [fields.target, fields.source];
   }));
-  if (mounts['/src/repo'] && !mounts['/out']) {
-    const git = (...rest) => execFileSync('git', ['-C', mounts['/src/repo'], ...rest], { stdio: 'inherit' });
-    git('status', '--porcelain');
-    git('branch', '--show-current');
-    process.exit(0);
-  }
-  if (args.includes('bundle')) {
-    const target = mounts['/out'] + '/commits.bundle';
-    execFileSync('git', ['-C', mounts['/src/repo'], 'bundle', 'create', '--quiet', target, args.at(-1)]);
+  if (mounts['/out']) {
+    const script = args.at(-1).replaceAll('/src/repo', mounts['/src/repo']).replaceAll('/out/', mounts['/out'] + '/');
+    execFileSync('sh', ['-c', script], { env, stdio: 'inherit' });
     process.exit(0);
   }
   const request = (body, name = '11111111-1111-4111-8111-111111111111.json') => {
@@ -168,7 +162,10 @@ test('準備から後片付けまでを、部品をつないで進める', async
     GIT_COMMITTER_NAME: AI.name, GIT_COMMITTER_EMAIL: AI.mailAddress,
   });
 
+  const submittedCommit = await git(workspace.repo, 'rev-parse', 'HEAD');
+  await commitFile(workspace.repo, 'after-submit.txt');
   const { commit, hasNewCommits } = await steps.importCommits(request, workspace, origin);
+  assert.equal(commit, submittedCommit);
   assert.equal(hasNewCommits, true);
   const verification = await steps.verify(request, workspace, commit);
   assert.deepEqual(verification, { kind: 'skipped' });

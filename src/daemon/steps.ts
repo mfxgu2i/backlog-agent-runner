@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isOpen, isRequested, type BacklogClient, type User } from './backlog.ts';
-import { bundleCommits } from './bundle.ts';
+import { BUNDLE_FILE, bundleOrFindProblem } from './bundle.ts';
 import type { Config } from './config.ts';
 import { runContainer, type ContainerOptions, type ContainerResult } from './container.ts';
 import { messageOf } from './error-message.ts';
@@ -17,7 +17,6 @@ import { writePullRequests } from './pull-requests.ts';
 import { removeTree } from './remove-tree.ts';
 import { RequestLog, timestamp } from './request-log.ts';
 import { hideSecret } from './secret.ts';
-import { findUncommitted } from './uncommitted.ts';
 import { verify } from './verify.ts';
 
 const SCAN_INTERVAL_MS = 1000;
@@ -81,9 +80,9 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       };
     },
 
-    async prepare(request, { directory, repo, materials, requests, responses, branch }) {
+    async prepare(request, { directory, repo, materials, requests, responses, bundle, branch }) {
       const { issue, project } = request;
-      for (const each of [directory, repo, materials, requests, responses]) await mkdir(each);
+      for (const each of [directory, repo, materials, requests, responses, bundle]) await mkdir(each);
       const repositoryUrl = await client.getRepositorySshUrl(project);
       const { startCommit } = await git.cloneForWork({
         url: repositoryUrl, directory: repo, branch,
@@ -106,9 +105,10 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         },
         async findProblem({ tool }) {
           if (tool !== 'submit') return undefined;
-          workspace.log.line('コミットし忘れの確認: 開始');
-          return findUncommitted({
-            ...containerFor('check', request, workspace), repository: workspace.repo, branch: workspace.branch,
+          workspace.log.line('コミットの確認と取り出し: 開始');
+          return bundleOrFindProblem({
+            ...containerFor('bundle', request, workspace),
+            repository: workspace.repo, branch: workspace.branch, outputDirectory: workspace.bundle,
           });
         },
       });
@@ -144,18 +144,11 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       return { accepted: inbox.accepted, exitCode, timedOut, cancelled };
     },
 
-    async importCommits(request, workspace, { repositoryUrl, startCommit }) {
-      const { project } = request;
-      const bundle = await bundleCommits({
-        ...containerFor('bundle', request, workspace),
-        repository: workspace.repo,
-        branch: workspace.branch,
-        outputDirectory: workspace.bundle,
-      });
+    importCommits({ project }, workspace, { repositoryUrl, startCommit }) {
       return git.importCommits({
         url: repositoryUrl,
         bareDirectory: workspace.bare,
-        bundle,
+        bundle: join(workspace.bundle, BUNDLE_FILE),
         branch: workspace.branch,
         startCommit,
         baseBranch: project.baseBranch,
