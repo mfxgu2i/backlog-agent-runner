@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
+import { ExplainedError } from './error-message.ts';
 import { includesSecret } from './secret.ts';
 
 export const RESULT_BRANCH = 'agent-result';
@@ -88,7 +89,10 @@ export class Git {
     ])).split('\n');
     for (const name of [baseBranch, targetBranch]) {
       if (!found.includes(remoteRef(name))) {
-        throw new Error(`Backlog Git に ${name} ブランチがありません。設定の baseBranch と targetBranch を確かめてください`);
+        throw new ExplainedError([
+          `Backlog Git に ${name} ブランチがありません。`,
+          '私を管理しているユーザーに、baseBranch と targetBranch の設定を確かめるよう依頼してください。',
+        ].join('\n'));
       }
     }
     const continues = found.includes(remoteRef(branch))
@@ -110,7 +114,9 @@ export class Git {
     const unbundled = await this.#run([bare, 'bundle', 'unbundle', bundle, `refs/heads/${branch}`], { timeoutMs });
     const commit = unbundled.replace(/ .*/s, '');
     if (!(await this.#isAncestor(bareDirectory, startCommit, commit))) {
-      throw new Error(`作業を始めたコミット ${startCommit} から続いていません`);
+      throw new ExplainedError(
+        '既存のコミット履歴が変わってしまったため、変更を反映しませんでした。\n履歴を変えないようコメントで伝えてください。',
+      );
     }
     await this.#run([bare, 'update-ref', `refs/heads/${RESULT_BRANCH}`, commit]);
 
@@ -147,9 +153,10 @@ export class Git {
     const included = await this.#stream(
       [bare, 'cat-file', '--batch', '--buffer'], (contents) => includesSecret(contents, llmApiKey), { input: objects });
     if (!included) return;
-    throw new Error([
-      'コミットに LLM の API キーが含まれているので、push しませんでした。',
-      'API キーをコミットに含めないようにコメントで頼み、担当者をエージェント用アカウントに戻してください。今回のコミットは残っていません。',
+    throw new ExplainedError([
+      'コミットに LLM の API キーが含まれていたため、変更を反映しませんでした。',
+      'API キーを含めないようコメントで伝えてください。',
+      '今回の変更は残っていません。',
     ].join('\n'));
   }
 

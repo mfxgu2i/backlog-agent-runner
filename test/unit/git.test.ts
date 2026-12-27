@@ -135,7 +135,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
     test(`${name}のブランチがなければ、名前を付けて失敗する`, async (t) => {
       const { cloneForWork } = await createFixture(t);
       await assert.rejects(cloneForWork('feature/PROJ-1', targetBranch, baseBranch), {
-        message: 'Backlog Git に feature ブランチがありません。設定の baseBranch と targetBranch を確かめてください',
+        message: 'Backlog Git に feature ブランチがありません。\n私を管理しているユーザーに、baseBranch と targetBranch の設定を確かめるよう依頼してください。',
       });
     });
   }
@@ -186,7 +186,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
   test('作業を始めたコミットから続いていなければ失敗する', async (t) => {
     const { agentRepository, importCommits } = await createFixture(t);
     await replaceBranchWithUnrelatedHistory(agentRepository, 'feature/PROJ-1');
-    await assert.rejects(importCommits(), /続いていません/);
+    await assert.rejects(importCommits(), /^Error: 既存のコミット履歴が変わってしまったため、変更を反映しませんでした。\n/);
   });
 
   for (const [name, replace] of [
@@ -238,7 +238,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
       await commitKey(agentRepository);
       await commitFile(agentRepository, 'a.txt');
       await assert.rejects(importCommits(), (error: Error) => {
-        assert.match(error.message, /^コミットに LLM の API キーが含まれているので、push しませんでした。\n/);
+        assert.match(error.message, /^コミットに LLM の API キーが含まれていたため、変更を反映しませんでした。\n/);
         assert.ok(!inspect(error, { depth: Infinity, showHidden: true }).includes(LLM_KEY));
         return true;
       });

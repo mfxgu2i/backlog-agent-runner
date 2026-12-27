@@ -22,7 +22,7 @@ import { verify } from './verify.ts';
 
 const SCAN_INTERVAL_MS = 1000;
 const MINUTE_MS = 60_000;
-const KINDS_WITH_AGENT_REPLY: Outcome['kind'][] = ['pullRequest', 'noChange', 'question'];
+const KINDS_WITH_LATE_COMMENTS: Outcome['kind'][] = ['pullRequest', 'noChange'];
 
 async function runUntilAccepted(
   inbox: RequestInbox, options: ContainerOptions,
@@ -209,11 +209,10 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
     },
 
     async report(request, { log }, outcome) {
-      const { issue, requester } = request;
-      const hidden = outcome.kind === 'failure' ? { ...outcome, reason: clean(outcome.reason) } : outcome;
-      const result = clean(commentFor(hidden));
-      log.line(hidden.kind === 'failure' ? `結果: ${hidden.stage}で失敗しました\n${hidden.reason}` : `結果: ${result}`);
-      const lateComments = KINDS_WITH_AGENT_REPLY.includes(outcome.kind) ? await countLateComments(request) : 0;
+      const { issue, requester, textFormat } = request;
+      const result = clean(commentFor(outcome, textFormat));
+      log.line(`結果: ${outcome.kind === 'failure' ? `${outcome.stage}で失敗しました\n${clean(outcome.reason)}` : result}`);
+      const lateComments = KINDS_WITH_LATE_COMMENTS.includes(outcome.kind) ? await countLateComments(request) : 0;
       const comment = lateComments > 0 ? `${result}\n\n${lateCommentsNotice(lateComments)}` : result;
       const { assignee } = await client.getIssue(issue.issueKey);
       if (assignee?.id === ai.id) await client.commentAndAssign(issue.issueKey, comment, requester.id);

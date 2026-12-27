@@ -33,7 +33,7 @@ async function connect(): Promise<Client> {
   return client;
 }
 
-async function call(client: Client, name: string, args: Record<string, string>): Promise<void> {
+async function call(client: Client, name: string, args: Record<string, unknown>): Promise<void> {
   const result = await client.callTool({ name, arguments: args });
   assert.ok(!result.isError, JSON.stringify(result.content));
 }
@@ -52,7 +52,7 @@ async function commit(): Promise<void> {
 }
 
 async function rejectedWithoutTitle(client: Client): Promise<void> {
-  const args = { description: '説明', report: '報告' };
+  const args = { description: '説明', report: '報告', openItems: [] };
   const relayed = await client.callTool({ name: 'submit', arguments: args });
   assert.ok(relayed.isError, 'title のない呼び出しが断られていません');
 
@@ -76,7 +76,7 @@ async function rejectedWithoutTitle(client: Client): Promise<void> {
 
 const runForever = () => new Promise(() => setInterval(() => {}, 1000));
 
-const submission = { title: '件名', description: '説明', report: '作業しました。' };
+const submission = { title: '件名', description: '説明', report: '作業しました。', openItems: [] };
 
 const scenarios: Record<string, () => Promise<void>> = {
   async submit() {
@@ -85,7 +85,7 @@ const scenarios: Record<string, () => Promise<void>> = {
     const client = await connectAndStart();
     await commit();
     await call(client, 'submit', {
-      title: `件名 ${llmKey}`, description: `説明 ${llmKey}`, report: `作業しました。${llmKey}`,
+      title: `件名 ${llmKey}`, description: `説明 ${llmKey}`, report: `作業しました。${llmKey}`, openItems: [`確認 ${llmKey}`],
     });
     await client.close();
   },

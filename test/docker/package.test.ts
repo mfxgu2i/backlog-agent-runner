@@ -55,6 +55,6 @@ await start({ directory, backlogBaseUrl, pollSeconds: 0.2, env: process.env });
 `);
     const scenario = await setUp(t, { daemonScript });
     const reported = await runOnce(scenario, scenario.assignedIssue('submit'));
-    assert.match(reported, /^PR を作りました。/, await scenario.context());
+    assert.match(reported, /^PR を作成しました。/, await scenario.context());
   });
 });

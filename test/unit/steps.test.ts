@@ -16,7 +16,7 @@ import { AI, comment, issue, issueRequest, pullRequest, pullRequestComment, requ
 import { createRemote, git } from '../support/git.ts';
 
 const KEY = 'sk-test-0123456789';
-const submitted = { title: `件名 ${KEY}`, description: `説明 ${KEY}`, report: '報告' };
+const submitted = { title: `件名 ${KEY}`, description: `説明 ${KEY}`, report: '報告', openItems: [] };
 
 const fakeDocker = (behavior: string) => `#!${process.execPath}
 const fs = require('node:fs');
@@ -180,28 +180,28 @@ test('準備から後片付けまでを、部品をつないで進める', async
   const sent = backlog.requests.find((each) => each.method === 'POST')?.body;
   assert.deepEqual(sent, {
     summary: '件名 ***',
-    description: '説明 ***\n\nこのプロジェクトには、PR を作る前の自動の検証が設定されていません。\n\n関連する課題: PROJ-1',
+    description: '説明 ***\n\n自動検証: なし\n関連する課題: PROJ-1',
     base: 'staging', branch: 'feature/PROJ-1', issueId: String(request.issue.id), assigneeId: '20',
   });
 
-  await steps.report(request, workspace, { kind: 'pullRequest', ...opened, report: `報告 ${KEY}` });
+  await steps.report(request, workspace, { kind: 'pullRequest', ...opened, report: '報告', openItems: [`確認 ${KEY}`] });
   const [started, reported] = backlog.updates;
   assert.deepEqual(started, { comment: START_COMMENT, statusId: '2' });
   assert.equal(reported?.assigneeId, '20');
-  assert.match(reported?.comment ?? '', /報告 \*\*\*/);
+  assert.match(reported?.comment ?? '', /報告\n\n## 確認してほしいこと\n- 確認 \*\*\*$/);
   await steps.discard(workspace);
   assert.deepEqual(await readdir(join(dataDir, 'work')), []);
 
   const log = await readLog();
   assert.doesNotMatch(log, new RegExp(KEY));
   assert.match(log, /^key=\*\*\*\n/);
-  assert.match(log, /Z 結果: PR を作りました。\n/);
+  assert.match(log, /Z 結果: PR を作成しました。\n/);
 });
 
 for (const [name, isUnchanged, updates] of [
   ['コミットが増えていれば、件名と説明を置き換える', false, [{
     summary: '件名 ***',
-    description: '説明 ***\n\nこのプロジェクトには、PR を作る前の自動の検証が設定されていません。\n\n関連する課題: PROJ-1',
+    description: '説明 ***\n\n自動検証: なし\n関連する課題: PROJ-1',
   }]],
   ['コミットが増えていなければ、件名と説明を変えない', true, []],
 ] as const) {
@@ -239,16 +239,21 @@ for (const [name, status, expected] of [
   });
 }
 
-test('失敗の理由は、伏せ字にしてから、課題には短くして、ログには全文を書く', async () => {
-  const reason = `${KEY}${'長'.repeat(4990)}${KEY}終わり`;
-  await steps.report(request, steps.createWorkspace(request), { kind: 'failure', stage: '準備', reason });
+test('思わぬエラーは、課題には書かず、伏せ字にしてログに書く', async () => {
+  await steps.report(request, steps.createWorkspace(request), {
+    kind: 'failure', stage: '準備', reason: `git clone に失敗しました: ${KEY}`, isExplained: false,
+  });
   assert.equal(backlog.updates[0]?.assigneeId, '20');
-  assert.match(backlog.updates[0]?.comment ?? '', /\n\n\*\*\*長{4990}\*\*\*終わり$/);
+  assert.doesNotMatch(backlog.updates[0]?.comment ?? '', /git clone/);
+  assert.match(await readLog(), /結果: 準備で失敗しました\ngit clone に失敗しました: \*\*\*\n/);
+});
 
-  await steps.report(request, steps.createWorkspace(request), { kind: 'failure', stage: '準備', reason: `${'長'.repeat(4990)}${KEY}${'長'.repeat(10)}` });
-  assert.match(backlog.updates[1]?.comment ?? '', /\n\n長{4990}\*\*\*長{7}\n（長いので、以降は省きました）$/);
-  assert.match(await readFile(join(dataDir, 'logs', (await readdir(join(dataDir, 'logs'))).at(-1) ?? ''), 'utf8'),
-    /結果: 準備で失敗しました\n長{4990}\*\*\*長{10}\n/);
+test('検証の出力は、プロジェクトの記法のコードブロックに、伏せ字にして入れる', async () => {
+  request.textFormat = 'backlog';
+  await steps.report(request, steps.createWorkspace(request), {
+    kind: 'failure', stage: '検証', reason: '理由', isExplained: true, output: `出力 ${KEY}`,
+  });
+  assert.match(backlog.updates[0]?.comment ?? '', /\n\n\{code\}\n出力 \*\*\*\n\{\/code\}\n\n/);
 });
 
 test('統合先のブランチがなければ、エージェントを動かさずに失敗を報告する', async () => {
@@ -256,7 +261,7 @@ test('統合先のブランチがなければ、エージェントを動かさ�
   await processIssue(request, steps, config.limits, new AbortController().signal);
   assert.deepEqual(await readdir(binDir), ['docker']);
   assert.equal(backlog.updates.length, 1);
-  assert.match(backlog.updates[0]?.comment ?? '', /^準備で失敗した[\s\S]*Backlog Git に stagign ブランチがありません。/);
+  assert.match(backlog.updates[0]?.comment ?? '', /^作業を完了できませんでした。\nBacklog Git に stagign ブランチがありません。/);
   assert.equal(backlog.updates[0]?.assigneeId, '20');
   assert.deepEqual(await readdir(join(dataDir, 'work')), []);
 });
@@ -380,10 +385,10 @@ test('課題が完了していても、担当者がエージェント用アカ�
 });
 
 for (const [name, outcome, notifies] of [
-  ['PR の報告', { kind: 'pullRequest', url: 'url', change: 'created', report: '報告' }, true],
-  ['変更なしの報告', { kind: 'noChange', hasClosedPullRequest: false, report: '報告' }, true],
-  ['質問', { kind: 'question', question: '質問' }, true],
-  ['失敗の報告', { kind: 'failure', stage: '作業', reason: '理由' }, false],
+  ['PR の報告', { kind: 'pullRequest', url: 'url', change: 'created', report: '報告', openItems: [] }, true],
+  ['変更なしの報告', { kind: 'noChange', report: '報告', openItems: [] }, true],
+  ['質問', { kind: 'question', question: '質問' }, false],
+  ['失敗の報告', { kind: 'failure', stage: '作業', reason: '理由', isExplained: true }, false],
   ['取り消しの報告', { kind: 'cancelled' }, false],
   ['中断の報告', { kind: 'interrupted' }, false],
 ] as const) {
@@ -399,14 +404,14 @@ for (const [name, outcome, notifies] of [
 
 test('作業を始めたあとに付いたコメントがなければ、反映していないことを書かない', async () => {
   backlog.comments = [...request.comments, comment({ content: START_COMMENT, createdUser: AI })];
-  await steps.report(request, steps.createWorkspace(request), { kind: 'question', question: '質問' });
-  assert.match(backlog.updates[0]?.comment ?? '', /質問$/);
+  await steps.report(request, steps.createWorkspace(request), { kind: 'noChange', report: '報告', openItems: [] });
+  assert.match(backlog.updates[0]?.comment ?? '', /報告$/);
 });
 
 test('コメントを取得できずに報告できなくても、結果はログに残す', async () => {
   backlog.failNext(500, undefined, { method: 'GET', path: /\/comments$/ });
-  await assert.rejects(steps.report(request, steps.createWorkspace(request), { kind: 'question', question: '質問' }), /500/);
-  assert.match(await readLog(), /結果: [^]*質問/);
+  await assert.rejects(steps.report(request, steps.createWorkspace(request), { kind: 'noChange', report: '報告', openItems: [] }), /500/);
+  assert.match(await readLog(), /結果: [^]*報告/);
 });
 
 test('着手を伝えられたら、課題を処理中にしてコメントし、作業を続けさせる', { timeout: 20_000 }, async () => {
@@ -456,21 +461,21 @@ test('課題と PR には、制御文字を除いてから伏せ字にした文�
   const split = `${KEY.slice(0, 5)}\x00${KEY.slice(5)}`;
   const dirty = `\x1b[31m赤\x1b[0m\x07\r\n\t${split}\x9f`;
   await steps.openPullRequest(
-    request, workspace, { title: `件\n\n名\u2028\x08${split}`, description: dirty, report: '報告' }, { kind: 'skipped' }, { isUnchanged: false });
+    request, workspace, { title: `件\n\n名\u2028\x08${split}`, description: dirty, report: '報告', openItems: [] }, { kind: 'skipped' }, { isUnchanged: false });
   const sent = backlog.requests.find((each) => each.method === 'POST')?.body;
   assert.equal(sent?.summary, '件 名 ***');
   assert.ok(sent?.description?.startsWith('赤\n\t***\n\n'), JSON.stringify(sent?.description));
 
   await steps.report(request, workspace, { kind: 'question', question: dirty });
-  assert.match(backlog.updates[0]?.comment ?? '', /\n\n赤\n\t\*\*\*$/);
+  assert.match(backlog.updates[0]?.comment ?? '', /^赤\n\t\*\*\*$/);
 });
 
 for (const [name, outcome] of [
-  ['報告', { kind: 'noChange', hasClosedPullRequest: false, report: 'a\x00b' }],
-  ['失敗の理由', { kind: 'failure', stage: '作業', reason: 'a\x00b' }],
+  ['報告', { kind: 'noChange', report: 'a\x00b', openItems: [] }],
+  ['失敗の理由', { kind: 'failure', stage: '作業', reason: 'a\x00b', isExplained: true }],
 ] as const) {
   test(`${name}の制御文字を除いて送る`, async () => {
     await steps.report(request, steps.createWorkspace(request), outcome);
-    assert.match(backlog.updates[0]?.comment ?? '', /\n\nab$/);
+    assert.match(backlog.updates[0]?.comment ?? '', /\nab(\n|$)/);
   });
 }

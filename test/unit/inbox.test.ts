@@ -9,7 +9,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { RequestInbox } from '../../src/daemon/inbox.ts';
 import type { ResultRequest } from '../../src/shared/exchange.ts';
 
-const submit = { tool: 'submit', arguments: { title: '件名', description: '説明', report: '報告' } };
+const submit = { tool: 'submit', arguments: { title: '件名', description: '説明', report: '報告', openItems: ['確認'] } };
 const start = { tool: 'start', arguments: {} };
 const A = '11111111-1111-4111-8111-111111111111.json';
 const B = '22222222-2222-4222-8222-222222222222.json';
@@ -54,7 +54,7 @@ test('正しい要求を受け付けて応答する', async () => {
 });
 
 test('項目が足りなければ理由を返し、出し直しを受け付ける', async () => {
-  await put(A, JSON.stringify({ tool: 'submit', arguments: { description: '説明', report: '報告' } }));
+  await put(A, JSON.stringify({ tool: 'submit', arguments: { description: '説明', report: '報告', openItems: [] } }));
   await inbox.scan();
   assert.equal(inbox.accepted, undefined);
   assert.match((await reply(A)).message, /title/);
@@ -241,6 +241,18 @@ for (const [tool, field, limit] of [
     await put(B, request(limit));
     await inbox.scan();
     assert.equal((await reply(B)).accepted, true);
+  });
+}
+
+for (const [name, openItems, field] of [
+  ['1000文字を超える項目', ['あ'.repeat(1001)], 'openItems\\[0\\]'], ['空白だけの項目', [' '], 'openItems\\[0\\]'],
+  ['21件の項目', Array(21).fill('確認'), 'openItems'],
+] as const) {
+  test(`確認してほしいことに${name}がある要求は、理由を返して断る`, async () => {
+    await put(A, JSON.stringify({ tool: 'submit', arguments: { ...submit.arguments, openItems } }));
+    await inbox.scan();
+    assert.equal(inbox.accepted, undefined);
+    assert.match((await reply(A)).message, new RegExp(`arguments\\.${field}`));
   });
 }
 

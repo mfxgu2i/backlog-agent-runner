@@ -84,7 +84,7 @@ for (const [name, call] of [
 
 test('submit の引数をそのまま渡す', async () => {
   await client.callTool({ name: 'start' });
-  const request = { title: '件名', description: '説明', report: '報告' };
+  const request = { title: '件名', description: '説明', report: '報告', openItems: ['確認'] };
   await client.callTool({ name: 'submit', arguments: request });
   assert.deepEqual(inbox.accepted, { tool: 'submit', arguments: request });
 });

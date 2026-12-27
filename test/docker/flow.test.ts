@@ -41,7 +41,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.equal(summary, '件名 ***');
     assert.match(description!, /^説明 \*\*\*\n/);
     const url = `${scenario.backlog.url}/git/PROJ/website/pullRequests/${scenario.backlog.pullRequests[0]!.number}`;
-    assert.ok(reported.startsWith(`PR を作りました。\n${url}\n\n作業しました。***`), reported);
+    assert.ok(reported === `PR を作成しました。\n${url}\n\n作業しました。***\n\n## 確認してほしいこと\n- 確認 ***`, reported);
 
     const show = (...args: string[]) => git(scenario.remote, ...args);
     const seen = JSON.parse(await show('show', `${branch}:seen.json`));
@@ -104,12 +104,12 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const url = `${scenario.backlog.url}/git/PROJ/website/pullRequests/${scenario.backlog.pullRequests[0]!.number}`;
     assert.equal(
       scenario.reports()[1]!.comment,
-      `今回は新しいコミットがないので、PR は変わっていません。\n${url}\n\n作業しました。`,
+      `今回の作業で変更したファイルはありません。\n${url}\n\n作業しました。`,
     );
     assert.equal(scenario.reports()[1]!.assigneeId, String(requester.id));
   });
 
-  test('閉じた PR しかない課題でコミットせずに submit すると、PR を増やさず、前の PR が閉じていることを報告する', async (t) => {
+  test('閉じた PR しかない課題でコミットせずに submit すると、PR を増やさず、変更がなかったことを報告する', async (t) => {
     const scenario = await setUp(t);
     const target = scenario.assignedIssue('submit');
     const branch = `feature/${target.issueKey}`;
@@ -128,7 +128,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.equal(scenario.pullRequestPosts().length, 1);
     assert.equal(
       scenario.reports()[1]!.comment,
-      '今回は新しいコミットがなく、前の PR は閉じたかマージ済みなので、PR は作っていません。\n\n作業しました。',
+      '今回の作業で変更したファイルはありません。\n\n作業しました。',
     );
     assert.equal(scenario.reports()[1]!.assigneeId, String(requester.id));
   });
@@ -138,8 +138,8 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const reported = await runOnce(scenario, scenario.assignedIssue('commitKey'));
 
-    assert.match(reported, /^取り込みで失敗した[\s\S]*API キーが含まれているので、push しませんでした。/);
-    assert.match(await scenario.logs(), /取り込みで失敗しました\nコミットに LLM の API キーが含まれている/);
+    assert.match(reported, /^作業を完了できませんでした。\nコミットに LLM の API キーが含まれていたため、変更を反映しませんでした。\n/);
+    assert.match(await scenario.logs(), /取り込みで失敗しました\nコミットに LLM の API キーが含まれていた/);
     await assertNoPullRequest(scenario);
   });
 
@@ -151,7 +151,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     assert.equal(target.status.id, 1);
 
-    assert.match(reported, /^確認したいことがあります。[\s\S]*祝日も同じですか。$/);
+    assert.match(reported, /^祝日も同じですか。$/);
     await assertNoPullRequest(scenario);
   });
 
@@ -162,7 +162,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const reported = await runOnce(scenario, target);
 
     assert.equal(target.status.id, 2);
-    assert.match(reported, /画像も差し替えますか。$/);
+    assert.match(reported, /^画像も差し替えますか。$/);
     await assertNoPullRequest(scenario);
   });
 
@@ -179,7 +179,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const reported = await runOnce(scenario, scenario.assignedIssue('noCommit'));
 
-    assert.match(reported, /^コミットされた変更がなかったので、PR は作っていません。/);
+    assert.match(reported, /^今回の作業で変更したファイルはありません。\n\n/);
     await assertNoPullRequest(scenario);
   });
 
@@ -188,7 +188,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const reported = await runOnce(scenario, scenario.assignedIssue('invalidThenSubmit'));
 
-    assert.match(reported, /^PR を作りました。/, await scenario.context());
+    assert.match(reported, /^PR を作成しました。/, await scenario.context());
     assert.equal(scenario.pullRequestPosts().length, 1);
     assert.equal(scenario.pullRequestPosts()[0]!.body.summary, '件名');
   });
@@ -199,7 +199,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const reported = await runOnce(scenario, target);
 
-    assert.match(reported, /^PR を作りました。/, await scenario.context());
+    assert.match(reported, /^PR を作成しました。/, await scenario.context());
     const files = await git(scenario.remote, '-c', 'core.quotePath=false', 'ls-tree', '--name-only', `feature/${target.issueKey}`);
     assert.ok(files.split('\n').includes('忘れた変更.txt'), files);
   });
@@ -210,7 +210,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const reported = await runOnce(scenario, target);
 
-    assert.match(reported, /^PR を作りました。/, await scenario.context());
+    assert.match(reported, /^PR を作成しました。/, await scenario.context());
     assert.equal(scenario.pullRequestPosts().length, 1);
     const count = await git(scenario.remote, 'rev-list', '--count', `main..feature/${target.issueKey}`);
     assert.equal(count, '1');
@@ -221,7 +221,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const reported = await runOnce(scenario, scenario.assignedIssue('submit'));
 
-    assert.match(reported, /^検証で失敗した[\s\S]*出力の末尾:\n[\s\S]*tail-42/);
+    assert.match(reported, /^作業を完了できませんでした。\n自動検証（.*）に合格しませんでした。\n\n```\n[\s\S]*tail-42\n```\n/);
     await assertNoPullRequest(scenario);
   });
 
@@ -230,7 +230,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const reported = await runOnce(scenario, scenario.assignedIssue('endless'));
 
-    assert.match(reported, /^作業で失敗した[\s\S]*上限の0\.05分を超えた/);
+    assert.match(reported, /^作業を完了できませんでした。\n作業時間が上限の0\.05分を超えたため止めました。\n/);
     await assertNoPullRequest(scenario);
   });
 
@@ -239,7 +239,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const reported = await runOnce(scenario, scenario.assignedIssue('budget'), { starts: false });
 
-    assert.match(reported, /^作業で失敗した[\s\S]*利用料が上限の5ドルに達しました。/);
+    assert.match(reported, /^作業を完了できませんでした。\nLLM の利用料が上限の5ドルに達したため止めました。\n/);
     await assertNoPullRequest(scenario);
   });
 
@@ -287,7 +287,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const next = scenario.assignedIssue('ask');
     await scenario.finished(next);
-    assert.match(scenario.reports()[1]!.comment!, /^確認したいことがあります。/);
+    assert.match(scenario.reports()[1]!.comment!, /^祝日も同じですか。$/);
     assert.equal(scenario.output().split(`${target.issueKey} の作業を開始します`).length - 1, 1);
     await scenario.assertNothingLeft();
   });
@@ -304,7 +304,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     await scenario.assertNothingLeft();
     assert.deepEqual(scenario.backlog.updates.map(({ assigneeId }) => assigneeId), [undefined, undefined]);
-    assert.match(scenario.backlog.updates[1]!.comment!, /^担当者が変わったか課題が完了したので、作業を止めました。/);
+    assert.match(scenario.backlog.updates[1]!.comment!, /^担当者が変わったか課題が完了したため、作業を止めました。\n/);
     assert.deepEqual(target.assignee, alice);
     await assertNoPullRequest(scenario);
   });
