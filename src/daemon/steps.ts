@@ -12,10 +12,11 @@ import { attachmentFileName, writeMaterials } from './materials.ts';
 import { commentFor, pullRequestDescription, START_COMMENT } from './messages.ts';
 import { stripControlCharacters } from './output-text.ts';
 import type { IssueRequest, Steps, Workspace } from './process-issue.ts';
-import { writePullRequestComments } from './pull-request-comments.ts';
+import { writePullRequests } from './pull-requests.ts';
 import { removeTree } from './remove-tree.ts';
 import { RequestLog } from './request-log.ts';
 import { hideSecret } from './secret.ts';
+import { findUncommitted } from './uncommitted.ts';
 import { verify } from './verify.ts';
 
 const SCAN_INTERVAL_MS = 1000;
@@ -82,12 +83,18 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         attachments.push({ fileName: attachmentFileName(attachment), content });
       }
       await writeMaterials(materials, { issue, comments, attachments });
-      await writePullRequestComments(materials, { client, project, issueId: issue.id, branch });
+      await writePullRequests(materials, { client, project, issueId: issue.id, branch });
       return { repositoryUrl, startCommit };
     },
 
     async runAgent(request, workspace) {
-      const inbox = new RequestInbox(workspace);
+      const inbox = new RequestInbox(workspace, async ({ tool }) => {
+        if (tool !== 'submit') return undefined;
+        workspace.log.line('コミットし忘れの確認: 開始');
+        return findUncommitted({
+          ...containerFor('check', request, workspace), repository: workspace.repo, branch: workspace.branch,
+        });
+      });
       const { exitCode, timedOut } = await runUntilAccepted(inbox, {
         ...containerFor('work', request, workspace),
         command: ['run-agent'],

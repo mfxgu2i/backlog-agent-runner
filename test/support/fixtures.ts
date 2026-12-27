@@ -1,6 +1,6 @@
 import type { Comment, Issue, PullRequest, User } from '../../src/daemon/backlog.ts';
 import type { ProjectConfig } from '../../src/daemon/config.ts';
-import type { PullRequestComment } from '../../src/daemon/pull-request-comments.ts';
+import type { PullRequestComment } from '../../src/daemon/pull-requests.ts';
 
 export const AI: User & { mailAddress: string } = { id: 10, name: 'AI', mailAddress: 'ai@example.com' };
 
@@ -34,7 +34,7 @@ export type LinkedPullRequest = PullRequest & { issue: { id: number } | null };
 
 export function pullRequest(overrides: Partial<LinkedPullRequest> = {}): LinkedPullRequest {
   return {
-    number: nextId(), branch: 'feature/PROJ-1', base: 'staging', status: { id: 1, name: 'Open' }, issue: { id: 1 },
-    ...overrides,
+    number: nextId(), summary: 'PR の件名', description: 'PR の説明', branch: 'feature/PROJ-1', base: 'staging',
+    status: { id: 1, name: 'Open' }, issue: { id: 1 }, ...overrides,
   };
 }

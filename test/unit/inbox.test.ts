@@ -24,7 +24,7 @@ beforeEach(async () => {
   responses = join(root, 'responses');
   outside = join(root, 'outside');
   await Promise.all([requests, responses, outside].map((directory) => mkdir(directory)));
-  inbox = new RequestInbox({ requests, responses });
+  inbox = new RequestInbox({ requests, responses }, async () => undefined);
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
@@ -56,6 +56,23 @@ test('空白だけの文字列は、項目の名前と理由を返して断る',
   const { message } = await reply(A);
   assert.match(message, /arguments\.question/);
   assert.match(message, /空白以外の文字/);
+});
+
+test('形の正しい要求でも、問題があれば理由を返して断り、出し直しを受け付ける', async () => {
+  const problems = ['コミットしていない変更があります。', undefined];
+  const checked: unknown[] = [];
+  inbox = new RequestInbox({ requests, responses }, async (request) => {
+    checked.push(request);
+    return problems.shift();
+  });
+  await put(A, JSON.stringify(submit));
+  await inbox.scan();
+  assert.equal(inbox.accepted, undefined);
+  assert.deepEqual(await reply(A), { accepted: false, message: 'コミットしていない変更があります。' });
+  await put(B, JSON.stringify(submit));
+  await inbox.scan();
+  assert.deepEqual(inbox.accepted, submit);
+  assert.deepEqual(checked, [submit, submit]);
 });
 
 test('2つ目の要求は断り、1つ目を結果として残す', async () => {

@@ -11,15 +11,18 @@ const MAX_BYTES = 256 * 1024;
 const MAX_REQUESTS = 100;
 const japanese = z.locales.ja().localeError;
 
+type FindProblem = (request: AgentRequest) => Promise<string | undefined>;
 type Parsed = { request: AgentRequest } | { problem: string };
 
 export class RequestInbox {
   #directories: { requests: string; responses: string };
+  #findProblem: FindProblem;
   #seen = new Set<string>();
   #accepted: AgentRequest | undefined;
 
-  constructor(directories: { requests: string; responses: string }) {
+  constructor(directories: { requests: string; responses: string }, findProblem: FindProblem) {
     this.#directories = directories;
+    this.#findProblem = findProblem;
   }
 
   get accepted(): AgentRequest | undefined {
@@ -41,6 +44,8 @@ export class RequestInbox {
     if (this.#accepted) {
       return { accepted: false, message: 'すでに別の要求を受け付けています。作業を終えてください。' };
     }
+    const problem = await this.#findProblem(parsed.request);
+    if (problem !== undefined) return { accepted: false, message: problem };
     this.#accepted = parsed.request;
     return { accepted: true, message: '受け付けました。作業を終えてください。' };
   }

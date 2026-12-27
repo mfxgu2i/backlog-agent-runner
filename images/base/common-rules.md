@@ -7,7 +7,7 @@
 
 - `/work/materials/issue.md` に、課題の件名と本文がある
 - `/work/materials/comments.md` に、これまでのコメントが古い順にある
-- `/work/materials/pull-request-comments.md` に、この課題の PR の状態と、PR に付いたコメントが古い順にある
+- `/work/materials/pull-requests.md` に、この課題の PR の状態、今の件名と説明、付いたコメントが、PR ごとに古い順にある
 - `/work/materials/attachments/` に、添付ファイルがある
 
 同じ課題で前に作業していれば、その続きのブランチがチェックアウトされている。
@@ -24,6 +24,7 @@
 ## 終わり方
 
 - 変更をリポジトリの手順に従って確かめ、すべてコミットしてから `submit` を呼ぶ
+- コミットしていない変更が残っていると `submit` は断られるので、作業で作った不要なファイルは消しておく
 - 確かめられなかったことは、その理由と一緒に `report` に書く
 - ビルドや検査などの確認に成功したことは、`report` に書かない
 - 頼まれたのに行わなかったことは、`report` に書く

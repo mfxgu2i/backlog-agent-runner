@@ -36,7 +36,7 @@ beforeEach(async () => {
   requests = join(root, 'requests');
   responses = join(root, 'responses');
   await Promise.all([requests, responses].map((directory) => mkdir(directory)));
-  inbox = new RequestInbox({ requests, responses });
+  inbox = new RequestInbox({ requests, responses }, async () => undefined);
   client = new Client({ name: 'test', version: '0.0.0' });
   await client.connect(
     new StdioClientTransport({ command: process.execPath, args: [server, requests, responses] }),

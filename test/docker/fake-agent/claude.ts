@@ -100,7 +100,18 @@ const scenarios: Record<string, () => Promise<void>> = {
   },
   async noCommit() {
     const client = await connect();
-    await writeFile('work.txt', 'コミットしない変更\n');
+    await call(client, 'submit', submission);
+    await client.close();
+  },
+  async forgetCommitThenSubmit() {
+    const client = await connect();
+    await commit();
+    await writeFile('忘れた変更.txt', '');
+    const rejected = await client.callTool({ name: 'submit', arguments: submission });
+    assert.ok(rejected.isError, 'コミットし忘れた変更があるのに受け付けられました');
+    assert.match(JSON.stringify(rejected.content), /忘れた変更\.txt/);
+    execFileSync('git', ['add', '忘れた変更.txt']);
+    execFileSync('git', ['commit', '--quiet', '-m', 'forgotten']);
     await call(client, 'submit', submission);
     await client.close();
   },

@@ -17,14 +17,15 @@ function commentedLine({ filePath, position, oldBlobId, newBlobId }: PullRequest
   return `ファイル \`${filePath}\` の、次のコマンドで表示される行へのコメント\n\n    ${lines} | sed -n ${position}p\n\n`;
 }
 
-export async function writePullRequestComments(directory: string, { client, project, issueId, branch }: {
+export async function writePullRequests(directory: string, { client, project, issueId, branch }: {
   client: BacklogClient; project: ProjectConfig; issueId: number; branch: string;
 }): Promise<void> {
   const texts: string[] = [];
-  for (const { number, status } of await client.getPullRequests(project, { issueId, branch })) {
+  for (const { number, summary, description, status } of await client.getPullRequests(project, { issueId, branch })) {
     const comments = await client.getComments<PullRequestComment>(`${pullRequestsPath(project)}/${number}/comments`);
-    texts.push(`# PR #${number}（${status.name}）\n`, ...commentTexts(comments.map((comment) =>
+    texts.push(`# PR #${number}（${status.name}）\n`, `## 件名\n\n${summary}\n`, `## 説明\n\n${description}\n`);
+    texts.push(...commentTexts(comments.map((comment) =>
       ({ ...comment, content: comment.content && commentedLine(comment) + comment.content }))));
   }
-  await writeFile(join(directory, 'pull-request-comments.md'), texts.join('\n'));
+  await writeFile(join(directory, 'pull-requests.md'), texts.join('\n'));
 }

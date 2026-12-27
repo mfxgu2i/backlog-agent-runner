@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { BacklogClient } from '../../src/daemon/backlog.ts';
-import { writePullRequestComments } from '../../src/daemon/pull-request-comments.ts';
+import { writePullRequests } from '../../src/daemon/pull-requests.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { project, pullRequest, pullRequestComment } from '../support/fixtures.ts';
 import { git } from '../support/git.ts';
@@ -13,7 +13,7 @@ import { git } from '../support/git.ts';
 let directory: string;
 let backlog: FakeBacklog;
 beforeEach(async () => {
-  directory = await mkdtemp(join(tmpdir(), 'pull-request-comments-'));
+  directory = await mkdtemp(join(tmpdir(), 'pull-requests-'));
   backlog = await FakeBacklog.start();
 });
 afterEach(async () => {
@@ -23,21 +23,21 @@ afterEach(async () => {
 
 async function written(): Promise<string> {
   const client = new BacklogClient({ baseUrl: backlog.url, apiKey: FakeBacklog.API_KEY });
-  await writePullRequestComments(directory, { client, project, issueId: 1, branch: 'feature/PROJ-1' });
-  return readFile(join(directory, 'pull-request-comments.md'), 'utf8');
+  await writePullRequests(directory, { client, project, issueId: 1, branch: 'feature/PROJ-1' });
+  return readFile(join(directory, 'pull-requests.md'), 'utf8');
 }
 
 test('PR がなければ、空のファイルを置く', async () => {
   assert.equal(await written(), '');
 });
 
-test('課題用ブランチの PR のコメントを、閉じた PR の分も含めて、PR ごとに状態を添えて古い順に書き出す', async () => {
+test('課題用ブランチの PR を、閉じた PR も含めて、状態、件名、説明、コメントの順に、古い順に書き出す', async () => {
   const at = { created: '2026-01-01T00:00:00Z', createdUser: { id: 1, name: 'alice' } };
   const many = Array.from({ length: 120 }, (_, index) => pullRequestComment({ ...at, content: `${index}番目` }));
   backlog.pullRequests = [
-    pullRequest({ number: 4 }),
+    pullRequest({ number: 4, summary: '営業時間を直す', description: '9時からに変えた。\n\n公開は1月10日以降' }),
     pullRequest({ number: 3, branch: 'feature/PROJ-2' }),
-    pullRequest({ number: 1, status: { id: 2, name: 'Closed' } }),
+    pullRequest({ number: 1, summary: '前の件名', description: '前の説明', status: { id: 2, name: 'Closed' } }),
   ];
   backlog.pullRequestComments = new Map([
     [4, many],
@@ -46,7 +46,9 @@ test('課題用ブランチの PR のコメントを、閉じた PR の分も含
   ]);
   const heading = '## 2026-01-01T00:00:00Z alice\n\n';
   assert.equal(await written(), [
-    '# PR #1（Closed）\n', `${heading}やり直してください\n`, '# PR #4（Open）\n', ...many.map(({ content }) => `${heading}${content}\n`),
+    '# PR #1（Closed）\n', '## 件名\n\n前の件名\n', '## 説明\n\n前の説明\n', `${heading}やり直してください\n`,
+    '# PR #4（Open）\n', '## 件名\n\n営業時間を直す\n', '## 説明\n\n9時からに変えた。\n\n公開は1月10日以降\n',
+    ...many.map(({ content }) => `${heading}${content}\n`),
   ].join('\n'));
 });
 

@@ -170,6 +170,17 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.equal(scenario.pullRequestPosts()[0]!.body.summary, '件名');
   });
 
+  test('コミットし忘れた変更があると submit を断り、コミットしてから出し直すと、その変更も PR に入る', async (t) => {
+    const scenario = await setUp(t);
+    const target = scenario.assignedIssue('forgetCommitThenSubmit');
+
+    const reported = await runOnce(scenario, target);
+
+    assert.match(reported, /^PR を作りました。/, await scenario.context());
+    const files = await git(scenario.remote, '-c', 'core.quotePath=false', 'ls-tree', '--name-only', `feature/${target.issueKey}`);
+    assert.ok(files.split('\n').includes('忘れた変更.txt'), files);
+  });
+
   test('submit を受け付けたら作業を止め、そのあとのコミットを PR に入れない', async (t) => {
     const scenario = await setUp(t);
     const target = scenario.assignedIssue('commitAfterSubmit');

@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
 import type { Comment, Issue, User } from '../../src/daemon/backlog.ts';
-import type { PullRequestComment } from '../../src/daemon/pull-request-comments.ts';
+import type { PullRequestComment } from '../../src/daemon/pull-requests.ts';
 import { AI, issue, pullRequest, type LinkedPullRequest } from './fixtures.ts';
 
 export type RecordedRequest = {
@@ -144,7 +144,8 @@ export class FakeBacklog {
     if ((match = /^PATCH \/projects\/[^/]+\/git\/repositories\/[^/]+\/pullRequests\/(\d+)$/.exec(route))) {
       const number = Number(match[1]);
       const target = this.pullRequests.find((each) => each.number === number);
-      return target ? send(response, 200, target) : send(response, 404, { errors: [{ message: 'PR がありません' }] });
+      if (!target) return send(response, 404, { errors: [{ message: 'PR がありません' }] });
+      return send(response, 200, Object.assign(target, body));
     }
     if ((match = /^GET \/issues\/[^/]+\/attachments\/(\d+)$/.exec(route))) {
       const content = this.attachments.get(Number(match[1]));
@@ -159,7 +160,8 @@ export class FakeBacklog {
     }
     if (/^POST \/projects\/[^/]+\/git\/repositories\/[^/]+\/pullRequests$/.test(route)) {
       const number = Math.max(0, ...this.pullRequests.map((each) => each.number)) + 1;
-      const created = pullRequest({ number, branch: body.branch, base: body.base, issue: { id: Number(body.issueId) } });
+      const { branch, base, summary, description } = body;
+      const created = pullRequest({ number, branch, base, summary, description, issue: { id: Number(body.issueId) } });
       this.pullRequests.push(created);
       return send(response, 201, created);
     }

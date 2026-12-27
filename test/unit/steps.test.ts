@@ -22,7 +22,8 @@ const fs = require('node:fs');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { execFileSync } = require('node:child_process');
 const [command, ...args] = process.argv.slice(2);
-const state = (name) => __dirname + '/' + name;
+const container = command === 'create' ? args[args.indexOf('--name') + 1] : args.at(-1);
+const state = (name) => __dirname + '/' + container.split('-')[2] + '-' + name;
 if (command === 'create') fs.writeFileSync(state('created.json'), JSON.stringify({ args, env: process.env }));
 if (command === 'inspect') console.log(JSON.stringify({ Status: 'exited', ExitCode: Number(fs.readFileSync(state('exit-code'))), Error: '' }));
 if (command === 'rm' && fs.existsSync(state('pid'))) {
@@ -40,6 +41,12 @@ if (command === 'start') {
     const fields = Object.fromEntries(each.split(',').map((field) => field.split('=')));
     return [fields.target, fields.source];
   }));
+  if (mounts['/src/repo'] && !mounts['/out']) {
+    const git = (...rest) => execFileSync('git', ['-C', mounts['/src/repo'], ...rest], { stdio: 'inherit' });
+    git('status', '--porcelain');
+    git('branch', '--show-current');
+    process.exit(0);
+  }
   if (args.includes('bundle')) {
     const target = mounts['/out'] + '/commits.bundle';
     execFileSync('git', ['-C', mounts['/src/repo'], 'bundle', 'create', '--quiet', target, args.at(-1)]);
@@ -134,7 +141,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
 
   const run = await steps.runAgent(request, workspace);
   assert.deepEqual(run, { accepted: { tool: 'submit', arguments: submitted }, exitCode: undefined, timedOut: false });
-  const { args, env } = JSON.parse(await readFile(join(binDir, 'created.json'), 'utf8')) as {
+  const { args, env } = JSON.parse(await readFile(join(binDir, 'work-created.json'), 'utf8')) as {
     args: string[]; env: Record<string, string>;
   };
   assert.equal(args.at(-1), 'run-agent');
@@ -200,11 +207,11 @@ for (const [name, isUnchanged, updates] of [
   });
 }
 
-test('課題用ブランチの PR に付いたコメントを、資料に入れる', async () => {
+test('課題用ブランチの PR の件名、説明、コメントを、資料に入れる', async () => {
   backlog.pullRequests = [pullRequest({ number: 3 })];
   backlog.pullRequestComments.set(3, [pullRequestComment({ content: 'ここを直してください' })]);
   const { workspace } = await prepare();
-  assert.match(await readFile(join(workspace.materials, 'pull-request-comments.md'), 'utf8'), /^# PR #3（Open）\n[^]*ここを直してください\n$/);
+  assert.match(await readFile(join(workspace.materials, 'pull-requests.md'), 'utf8'), /^# PR #3（Open）\n[^]*PR の件名\n[^]*PR の説明\n[^]*ここを直してください\n$/);
 });
 
 test('開いている PR が2つあれば、新しいほうを置き換える', async () => {
@@ -280,6 +287,30 @@ test('断った要求では、コンテナを止めない', { timeout: 20_000 },
   `);
   const run = await steps.runAgent(request, workspace);
   assert.deepEqual(run, { accepted: undefined, exitCode: 3, timedOut: false });
+});
+
+test('コミットし忘れた変更があれば submit を断り、コミットしたあとの submit を受け付ける', { timeout: 20_000 }, async () => {
+  const { workspace } = await prepare();
+  await useDocker(`
+    (async () => {
+      const git = (...rest) => execFileSync('git', ['-C', mounts['/work/repo'], ...rest], { env });
+      const submit = ${JSON.stringify({ tool: 'submit', arguments: submitted })};
+      fs.writeFileSync(mounts['/work/repo'] + '/forgotten.txt', '');
+      const response = request(submit, '11111111-1111-4111-8111-111111111111.json');
+      while (!fs.existsSync(response)) await sleep(20);
+      git('add', 'forgotten.txt');
+      git('commit', '--quiet', '-m', 'agent');
+      request(submit, '22222222-2222-4222-8222-222222222222.json');
+      setInterval(() => {}, 1000);
+    })();
+  `);
+  const { accepted } = await steps.runAgent(request, workspace);
+  assert.deepEqual(accepted, { tool: 'submit', arguments: submitted });
+  const [first, second] = await Promise.all((await readdir(workspace.responses)).sort().map(async (name) =>
+    JSON.parse(await readFile(join(workspace.responses, name), 'utf8'))));
+  assert.equal(first.accepted, false);
+  assert.match(first.message, /^\?\? forgotten\.txt$/m);
+  assert.equal(second.accepted, true);
 });
 
 test('コンテナが終わる直前の要求も受け付ける', async () => {

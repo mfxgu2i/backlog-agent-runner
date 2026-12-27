@@ -11,7 +11,10 @@ export type Comment = {
   id: number; content: string | null; created: string; createdUser: User | null;
   changeLog: { field: string; newValue: string | null; originalValue: string | null }[];
 };
-export type PullRequest = { number: number; branch: string; base: string; status: { id: number; name: string } };
+export type PullRequest = {
+  number: number; summary: string; description: string; branch: string; base: string;
+  status: { id: number; name: string };
+};
 type Options = { query?: [string, string][]; form?: Record<string, string> };
 
 const TIMEOUT_MS = 30_000;

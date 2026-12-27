@@ -11,8 +11,13 @@ export type AgentResponse = { accepted: boolean; message: string };
 const text = z.string().regex(/\S/, '空白以外の文字を含めてください');
 
 const submitShape = {
-  title: text.max(200).describe('PR の件名。PR 全体で何を変えたかを1行で書く。'),
-  description: text.max(10_000).describe('PR の説明。何をどう変えたかを、差分を確認するユーザーに向けて書く。続きの作業では、まだマージされていない前の依頼の分も含めて、PR 全体の変更を書く。'),
+  title: text.max(200).describe('PR の件名。PR 全体で何を変えたかを1行で書く。開いている PR があれば、今の件名をもとに書く。'),
+  description: text.max(10_000).describe([
+    'PR の説明。何をどう変えたかを、差分を確認するユーザーに向けて書く。',
+    '続きの作業では、まだマージされていない前の依頼の分も含めて、PR 全体の変更を書く。',
+    '開いている PR があれば、この文章で今の説明が置き換わる。今の説明をもとに書き、ユーザーが書き足した内容を残す。',
+    '検証の結果と関連する課題の行は、末尾に自動で付くので書かない。',
+  ].join('')),
   report: text.max(10_000).describe('依頼者への報告。頼まれたのに行わなかったことがあれば、必ず書く。'),
 };
 const askShape = {
