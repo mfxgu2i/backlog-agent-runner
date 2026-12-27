@@ -12,10 +12,10 @@ const submitShape = {
   ].join('')),
   report: text.max(10_000).describe([
     '依頼者への報告。何をどう変えたかを、見出しを付けずに短く書く。変更が必要なかったときは、その理由を書く。',
-    'PR を作成したことと PR の URL は自動で付くので書かない。マージやデプロイをしていないことも書かない。',
+    'PR を作成したことと PR の URL は自動で付くので書かない。ビルドや検査などの確認に成功したことと、マージやデプロイをしていないことも書かない。',
   ].join('')),
   openItems: z.array(text.max(1000)).max(20).describe([
-    '依頼者に確認してほしいこと。頼まれたのに行わなかったことと、確かめられなかったことを、理由と一緒に1つずつ書く。',
+    '依頼者に確認してほしいこと。頼まれたのに行わなかったことと、確かめられなかったことは、report ではなくここに、理由と一緒に1つずつ書く。',
     '見出しと箇条書きの記号は自動で付くので書かない。なければ空の配列にする。',
   ].join('')),
 };
@@ -36,15 +36,15 @@ export type AgentResponse = { accepted: boolean; message: string };
 
 export const tools: Record<AgentRequest['tool'], { description: string; inputSchema: z.ZodRawShape }> = {
   start: {
-    description: '資料とリポジトリを読んで依頼の内容を確認し、進められると判断したら、コードを変える前に1回だけ呼ぶ。課題が「処理中」になり、作業を始めたことが依頼者に伝わる。決められないことがあれば、呼ばずに ask を使う。受け付けられたら作業を続ける。',
+    description: '作業を始めることを伝える。課題が「処理中」になり、作業を始めたことが依頼者に伝わる。',
     inputSchema: {},
   },
   submit: {
-    description: '依頼された作業が終わり、変更をすべてコミットしたあとに、1回だけ呼ぶ。受け付けられたら作業を終える。',
+    description: '依頼された作業が終わったことを報告する。',
     inputSchema: submitShape,
   },
   ask: {
-    description: '依頼に不足や矛盾があるか、技術的に判断がつかず、推測しないと進められないときに呼ぶ。受け付けられたら作業を終える。答えが付くと、新しい依頼としてはじめから作業する。',
+    description: '依頼者に質問する。答えが付くと、新しい依頼としてはじめから作業する。',
     inputSchema: askShape,
   },
 };
