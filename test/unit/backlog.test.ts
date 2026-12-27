@@ -165,6 +165,11 @@ test('エラーの文に、応答の本文をそのまま載せ、API キーは�
   }
 });
 
+test('ヘッダーに使えない文字が API キーにあっても、エラーに API キーを含めない', async () => {
+  const broken = new BacklogClient({ baseUrl: backlog.url, apiKey: 'secret-key\nrest' });
+  await assert.rejects(broken.getMyself(), failsWith(/GET \/api\/v2\/users\/myself に失敗しました（TypeError）/));
+});
+
 test('接続できなければ、メソッドとパスと理由を伝える', async () => {
   const closed = await FakeBacklog.start();
   await closed.close();

@@ -63,7 +63,7 @@ export class FakeBacklog {
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? '', this.url);
-    const { apiKey, ...query } = Object.fromEntries(url.searchParams);
+    const query = Object.fromEntries(url.searchParams);
     const body = Object.fromEntries(new URLSearchParams(await text(request)));
     const method = request.method ?? '';
     this.requests.push({ method, path: url.pathname, query, body, contentType: request.headers['content-type'] });
@@ -76,7 +76,7 @@ export class FakeBacklog {
     }
     if (override === 'hang') return;
     if (override) return send(response, override.status, override.body);
-    if (apiKey !== FakeBacklog.API_KEY) return send(response, 401, { errors: [{ message: '認証できません' }] });
+    if (request.headers['backlog-api-key'] !== FakeBacklog.API_KEY) return send(response, 401, { errors: [{ message: '認証できません' }] });
     if (/[\u{10000}-\u{10ffff}]/u.test(Object.values(body).join(''))) {
       return send(response, 400, { errors: [{ message: 'Incorrect String' }] });
     }

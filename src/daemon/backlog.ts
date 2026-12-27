@@ -152,19 +152,20 @@ export class BacklogClient {
 
   async #send(method: string, path: string, { query = [], form }: Options = {}): Promise<Uint8Array> {
     const url = new URL(this.#baseUrl + path);
-    url.search = new URLSearchParams([...query, ['apiKey', this.#apiKey]]).toString();
+    url.search = new URLSearchParams(query).toString();
     let response: Response;
     let body: Uint8Array;
     try {
       response = await fetch(url, {
         method,
+        headers: { 'Backlog-API-Key': this.#apiKey },
         body: form && new URLSearchParams(
           Object.entries(form).map(([name, value]) => [name, value.replace(UNSUPPORTED_CHARACTERS, '〓')])),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       body = await response.bytes();
     } catch (error) {
-      // 元の例外は URL を持ちうる。API キーが漏れないように、cause には残さない
+      // 元の例外は API キーを持ちうる。漏れないように、cause には残さない
       const { name, cause } = error as Error & { cause?: NodeJS.ErrnoException };
       throw new Error(`${method} ${path} に失敗しました（${cause?.code ?? name}）`);
     }
