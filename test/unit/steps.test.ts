@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { BacklogClient } from '../../src/daemon/backlog.ts';
 import type { Config } from '../../src/daemon/config.ts';
 import { Git } from '../../src/daemon/git.ts';
+import { START_COMMENT } from '../../src/daemon/messages.ts';
 import { processIssue, type IssueRequest, type Steps } from '../../src/daemon/process-issue.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { createSteps } from '../../src/daemon/steps.ts';
@@ -165,11 +166,11 @@ test('準備から後片付けまでを、部品をつないで進める', async
   const sent = backlog.requests.find((each) => each.method === 'POST')?.body;
   assert.deepEqual(sent, {
     summary: '件名 ***',
-    description: '説明 ***\n\nこのプロジェクトには検証の設定がないので、検証していません。\n\n関連する課題: PROJ-1',
+    description: '説明 ***\n\nこのプロジェクトには、PR を作る前の自動の検証が設定されていません。\n\n関連する課題: PROJ-1',
     base: 'staging', branch: 'feature/PROJ-1', issueId: String(request.issue.id), assigneeId: '20',
   });
 
-  await steps.report(request, workspace, { kind: 'pullRequest', ...opened, report: `報告 ${KEY}`, verification });
+  await steps.report(request, workspace, { kind: 'pullRequest', ...opened, report: `報告 ${KEY}` });
   assert.equal(backlog.updates[0]?.assigneeId, '20');
   assert.match(backlog.updates[0]?.comment ?? '', /報告 \*\*\*/);
   await steps.discard(workspace);
@@ -184,7 +185,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
 for (const [name, isUnchanged, updates] of [
   ['コミットが増えていれば、件名と説明を置き換える', false, [{
     summary: '件名 ***',
-    description: '説明 ***\n\nこのプロジェクトには検証の設定がないので、検証していません。\n\n関連する課題: PROJ-1',
+    description: '説明 ***\n\nこのプロジェクトには、PR を作る前の自動の検証が設定されていません。\n\n関連する課題: PROJ-1',
   }]],
   ['コミットが増えていなければ、件名と説明を変えない', true, []],
 ] as const) {
@@ -236,11 +237,11 @@ test('失敗の理由は、伏せ字にしてから、課題には短くして�
 
 test('統合先のブランチがなければ、エージェントを動かさずに失敗を報告する', async () => {
   request.project = { ...request.project, targetBranch: 'stagign' };
-  await processIssue(request, steps, config.limits);
+  await processIssue(request, steps, config.limits, new AbortController().signal);
   assert.deepEqual(await readdir(binDir), ['docker']);
-  assert.equal(backlog.updates.length, 1);
-  assert.match(backlog.updates[0]?.comment ?? '', /^準備で失敗した[\s\S]*Backlog Git に stagign ブランチがありません。/);
-  assert.equal(backlog.updates[0]?.assigneeId, '20');
+  assert.equal(backlog.updates.length, 2);
+  assert.match(backlog.updates[1]?.comment ?? '', /^準備で失敗した[\s\S]*Backlog Git に stagign ブランチがありません。/);
+  assert.equal(backlog.updates[1]?.assigneeId, '20');
   assert.deepEqual(await readdir(join(dataDir, 'work')), []);
 });
 
@@ -289,6 +290,11 @@ test('コンテナが終わる直前の要求も受け付ける', async () => {
   `);
   const run = await steps.runAgent(request, workspace);
   assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: 1, timedOut: false });
+});
+
+test('着手を知らせるコメントを付けて、状態を処理中にする', async () => {
+  await steps.announceStart(request);
+  assert.deepEqual(backlog.updates, [{ comment: START_COMMENT, statusId: '2' }]);
 });
 
 test('報告に失敗したら例外を投げる', async () => {

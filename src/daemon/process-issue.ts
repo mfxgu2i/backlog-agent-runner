@@ -15,13 +15,15 @@ export type Origin = { repositoryUrl: string; startCommit: string };
 export type Stage = '準備' | '作業' | '取り込み' | 'PR の確認' | '検証' | 'push' | 'PR の作成か更新';
 export type PullRequestChange = 'created' | 'updated' | 'unchanged';
 export type Outcome =
-  | { kind: 'pullRequest'; url: string; change: PullRequestChange; report: string; verification: Verification }
+  | { kind: 'pullRequest'; url: string; change: PullRequestChange; report: string }
   | { kind: 'noChange'; hasClosedPullRequest: boolean; report: string }
   | { kind: 'question'; question: string }
+  | { kind: 'interrupted' }
   | { kind: 'failure'; stage: Stage; reason: string };
 type AgentRun = { accepted: AgentRequest | undefined; exitCode: number | undefined; timedOut: boolean };
 export type Steps = {
   createWorkspace(request: IssueRequest): Workspace;
+  announceStart(request: IssueRequest): Promise<void>;
   prepare(request: IssueRequest, workspace: Workspace): Promise<Origin>;
   runAgent(request: IssueRequest, workspace: Workspace): Promise<AgentRun>;
   importCommits(
@@ -61,6 +63,7 @@ async function work(
   enter: (stage: Stage) => void,
 ): Promise<Outcome> {
   enter('準備');
+  await steps.announceStart(request);
   const origin = await steps.prepare(request, workspace);
 
   enter('作業');
@@ -91,16 +94,19 @@ async function work(
   await steps.push(workspace);
   enter('PR の作成か更新');
   const { url, change } = await steps.openPullRequest(request, workspace, submitted, verification, { isUnchanged });
-  return { kind: 'pullRequest', url, change, report: submitted.report, verification };
+  return { kind: 'pullRequest', url, change, report: submitted.report };
 }
 
-export async function processIssue(request: IssueRequest, steps: Steps, limits: Config['limits']): Promise<void> {
+export async function processIssue(
+  request: IssueRequest, steps: Steps, limits: Config['limits'], stopping: AbortSignal,
+): Promise<void> {
   const workspace = steps.createWorkspace(request);
   let stage: Stage = '準備';
   let outcome: Outcome;
   let leftover: ContainerNotRemovedError | undefined;
   try {
     outcome = await work(request, workspace, steps, limits, (entered) => {
+      stopping.throwIfAborted();
       stage = entered;
       workspace.log.line(`${stage}: 開始`);
     });
@@ -108,6 +114,7 @@ export async function processIssue(request: IssueRequest, steps: Steps, limits: 
     if (error instanceof ContainerNotRemovedError) leftover = error;
     outcome = { kind: 'failure', stage, reason: messageOf(error) };
   }
+  if (stopping.aborted && outcome.kind === 'failure') outcome = { kind: 'interrupted' };
 
   const discard = async () => {
     if (!leftover) await steps.discard(workspace);

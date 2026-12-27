@@ -359,6 +359,12 @@ test('時間切れになった Git は、子プロセスを残さない', async 
   assert.equal(isRunning(pid), false);
 });
 
+test('止めたあとは、新しい Git を始めない', async () => {
+  const stopped = new Git();
+  stopped.stop();
+  await assert.rejects(stopped.version(), /Git を実行しませんでした/);
+});
+
 test('終わったばかりの Git を時間切れで止めても、例外で落ちない', async () => {
   const impatient = new Git({ timeoutsMs: { other: 200 } });
   const running = impatient.version();

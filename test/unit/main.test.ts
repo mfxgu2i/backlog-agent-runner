@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { removeContainersBeforeExit } from '../../src/daemon/container.ts';
 import { baseImage } from '../../src/daemon/images.ts';
-import { INTERRUPTED_COMMENT } from '../../src/daemon/messages.ts';
+import { INTERRUPTED_COMMENT, START_COMMENT } from '../../src/daemon/messages.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { readCurrentIssue, writeCurrentIssue } from '../../src/daemon/state-files.ts';
 import { start } from '../../src/daemon/main.ts';
@@ -239,10 +239,17 @@ const removalCalls = [
   ['ps', '--all', '--quiet', '--filter', `label=backlog-agent-runner=${AI.id}`],
   ['rm', '--force', 'leftover-id'],
 ];
+const comments = () => backlog.updates.map(({ comment }) => comment);
+async function assertInterruptionReported(): Promise<void> {
+  assert.deepEqual(comments(), [START_COMMENT, INTERRUPTED_COMMENT]);
+  assert.equal(backlog.issues[0]!.assignee?.id, requester.id);
+  assert.equal(await readCurrentIssue(root), undefined);
+  assert.deepEqual(await readdir(join(dataDir, 'work')), []);
+}
 const callsAfter = async (count: number) => (await dockerCalls()).slice(count).map((call) => call.args);
 
 for (const signal of signals) {
-  test(`作業中に ${signal} を受けたら、コンテナを消し、課題を変えずに、作業中の課題を覚えたまま終わる`, async () => {
+  test(`作業中に ${signal} を受けたら、コンテナを消し、途中で止まったことを報告して、担当者を依頼者に戻してから終わる`, async () => {
     const { daemon, closed, output, stop } = await startWorkingDaemon();
     try {
       const before = (await dockerCalls()).length;
@@ -251,9 +258,8 @@ for (const signal of signals) {
 
       assert.deepEqual([code, killedBy], [0, null], await output);
       assert.match(await output, new RegExp(`\\d{4}-\\d\\d-\\d\\dT.*${signal}`));
-      assert.deepEqual(await callsAfter(before), removalCalls);
-      assert.deepEqual(backlog.updates, []);
-      assert.equal(await readCurrentIssue(root), backlog.issues[0]!.issueKey);
+      assert.deepEqual((await callsAfter(before)).slice(0, removalCalls.length), removalCalls);
+      await assertInterruptionReported();
     } finally {
       await stop();
     }
@@ -271,13 +277,52 @@ test('片付けの途中で、プロセスグループにもう一度 SIGINT が
     const [code, killedBy] = await closed;
 
     assert.deepEqual([code, killedBy], [0, null], await output);
-    assert.deepEqual(await callsAfter(before), removalCalls);
+    assert.deepEqual((await callsAfter(before)).slice(0, removalCalls.length), removalCalls);
+    await assertInterruptionReported();
   } finally {
     await stop();
   }
 });
 
-test('準備の Git が動いているあいだに合図を受けたら、コンテナを消す前に、Git をグループごと止める', async () => {
+test('合図を受けて止まるときの報告に失敗したら、作業中の課題を覚えたまま、失敗として終わる', async () => {
+  const { daemon, closed, output, stop } = await startWorkingDaemon();
+  try {
+    backlog.failNext(500, undefined, { method: 'PATCH', path: /\/issues\//, field: 'assigneeId' });
+    daemon.kill('SIGTERM');
+    assert.deepEqual(await closed, [1, null], await output);
+    assert.equal(await readCurrentIssue(root), backlog.issues[0]!.issueKey);
+  } finally {
+    await stop();
+  }
+});
+
+test('リポジトリの取得中に合図を受けたら、取得をやめ、途中で止まったことを報告して終わる', async () => {
+  const pidFile = join(binDir, 'ssh.pid');
+  const remote = backlog.sshUrl;
+  await command('ssh', `#!/bin/sh
+if [ ! -f '${binDir}/checked' ]; then
+  touch '${binDir}/checked'
+  exec git-upload-pack '${remote}'
+fi
+echo $$ > '${pidFile}.tmp'
+mv '${pidFile}.tmp' '${pidFile}'
+exec sleep 60
+`);
+  backlog.sshUrl = 'ssh://git@example.backlog.jp/PROJ/website.git';
+  backlog.issues = [issue({ createdUser: requester })];
+  const { daemon, closed, output } = spawnDaemon();
+  try {
+    await until(() => exists(pidFile));
+    daemon.kill('SIGTERM');
+    assert.deepEqual(await closed, [0, null], await output);
+    await assertInterruptionReported();
+  } finally {
+    daemon.kill('SIGKILL');
+    if (await exists(pidFile)) killIfRunning(Number(await readFile(pidFile, 'utf8')));
+  }
+});
+
+test('起動時の Git が動いているあいだに合図を受けたら、コンテナを消す前に、Git をグループごと止める', async () => {
   const pidFile = join(binDir, 'ssh.pid');
   const seenFile = join(binDir, 'seen');
   await command('ssh', `#!/bin/sh\necho $$ > '${pidFile}.tmp'\nmv '${pidFile}.tmp' '${pidFile}'\nexec sleep 60\n`);
@@ -401,7 +446,7 @@ esac
   backlog.issues = [issue({ createdUser: requester })];
   mock.method(console, 'error', () => {});
   await assert.rejects(run(), /コンテナ \S+ を消せません/);
-  assert.equal(backlog.updates.length, 1);
+  assert.equal(backlog.updates.length, 2);
   assert.equal(await readCurrentIssue(root), undefined);
 });
 

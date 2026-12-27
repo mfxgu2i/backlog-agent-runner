@@ -79,9 +79,9 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     await git(scenario.remote, 'merge-base', '--is-ancestor', first, second);
     assert.equal(scenario.pullRequestPosts().length, 1);
     assert.equal(scenario.backlog.pullRequests.length, 1);
-    assert.equal(scenario.backlog.updates.length, 2);
-    assert.match(scenario.backlog.updates[1]!.comment!, /^PR を更新しました。\n/);
-    assert.equal(scenario.backlog.updates[1]!.assigneeId, String(requester.id));
+    assert.equal(scenario.reports().length, 2);
+    assert.match(scenario.reports()[1]!.comment!, /^PR を更新しました。\n/);
+    assert.equal(scenario.reports()[1]!.assigneeId, String(requester.id));
   });
 
   test('開いている PR がある課題でコミットせずに submit すると、PR が変わっていないことを報告する', async (t) => {
@@ -102,10 +102,10 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.equal(scenario.pullRequestPosts().length, 1);
     const url = `${scenario.backlog.url}/git/PROJ/website/pullRequests/${scenario.backlog.pullRequests[0]!.number}`;
     assert.equal(
-      scenario.backlog.updates[1]!.comment,
-      `今回は新しいコミットがないので、PR は変わっていません。\n${url}\n\n作業しました。\n\nこのプロジェクトには検証の設定がないので、検証していません。`,
+      scenario.reports()[1]!.comment,
+      `今回は新しいコミットがないので、PR は変わっていません。\n${url}\n\n作業しました。`,
     );
-    assert.equal(scenario.backlog.updates[1]!.assigneeId, String(requester.id));
+    assert.equal(scenario.reports()[1]!.assigneeId, String(requester.id));
   });
 
   test('閉じた PR しかない課題でコミットせずに submit すると、PR を増やさず、前の PR が閉じていることを報告する', async (t) => {
@@ -126,10 +126,10 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.equal(await git(scenario.remote, 'rev-parse', branch), first);
     assert.equal(scenario.pullRequestPosts().length, 1);
     assert.equal(
-      scenario.backlog.updates[1]!.comment,
+      scenario.reports()[1]!.comment,
       '今回は新しいコミットがなく、前の PR は閉じたかマージ済みなので、PR は作っていません。\n\n作業しました。',
     );
-    assert.equal(scenario.backlog.updates[1]!.assigneeId, String(requester.id));
+    assert.equal(scenario.reports()[1]!.assigneeId, String(requester.id));
   });
 
   test('LLM の API キーを含むコミットがあれば、あとで消していても push せず、値を出さずに報告する', async (t) => {
@@ -234,7 +234,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
   test('報告が500で失敗すると止まり、次に起動すると、同じ課題を作業せずに報告して、次の依頼を処理する', async (t) => {
     const scenario = await setUp(t);
     const target = scenario.assignedIssue('ask');
-    scenario.backlog.failNext(500, undefined, { method: 'PATCH', path: /\/issues\/[^/]+$/ });
+    scenario.backlog.failNext(500, undefined, { method: 'PATCH', path: /\/issues\/[^/]+$/, field: 'assigneeId' });
 
     scenario.startDaemon();
     assert.equal(await scenario.exit(), 1, await scenario.context());
@@ -243,48 +243,40 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.match(scenario.output(), /PATCH \/api\/v2\/issues\/\S+ が 500 を返しました/);
     assert.equal(scenario.output().split(`${target.issueKey} の作業を開始します`).length - 1, 1);
     assert.equal((await scenario.logNames()).length, 1);
-    assert.equal(scenario.backlog.requests.filter((request) => request.method === 'PATCH').length, 1);
+    assert.equal(scenario.backlog.requests.filter((request) => request.method === 'PATCH').length, 2);
     assert.equal(target.assignee?.id, scenario.ai.id);
 
     scenario.startDaemon();
-    await scenario.until('報告する', () => scenario.backlog.updates.length > 0);
-    assert.equal(scenario.backlog.updates[0]!.comment, INTERRUPTED_COMMENT);
+    await scenario.until('報告する', () => scenario.reports().length > 0);
+    assert.equal(scenario.reports()[0]!.comment, INTERRUPTED_COMMENT);
     assert.equal(target.assignee?.id, requester.id);
 
     const next = scenario.assignedIssue('ask');
     await scenario.finished(next);
-    assert.match(scenario.backlog.updates[1]!.comment!, /^確認したいことがあります。/);
+    assert.match(scenario.reports()[1]!.comment!, /^確認したいことがあります。/);
     assert.equal(scenario.output().split(`${target.issueKey} の作業を開始します`).length - 1, 1);
     await scenario.assertNothingLeft();
   });
 
-  for (const [name, stop] of [
-    ['強制終了した', (scenario: Scenario) => scenario.crash()],
-    ['合図で止めた', async (scenario: Scenario) => {
-      scenario.stopDaemon();
-      assert.equal(await scenario.exit(), 0, await scenario.context());
-    }],
-  ] as const) {
-    test(`作業中に${name}あとに起動すると、作業せずに報告し、担当者が依頼者に戻る`, async (t) => {
-      const scenario = await setUp(t);
-      const target = scenario.assignedIssue('endless');
-      scenario.startDaemon();
-      await scenario.until('作業が始まる', async () => (await scenario.logs()).includes('終わらない作業を始めます'));
-      await stop(scenario);
-
-      scenario.startDaemon();
-      await scenario.until('待ち始める', () => scenario.output().split('依頼の受け付けを開始しました').length > 2);
-
-      assert.deepEqual(scenario.backlog.updates.map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
-      assert.equal(target.assignee?.id, requester.id);
-      assert.equal((await scenario.logNames()).length, 1);
-      await scenario.assertNothingLeft();
-    });
-  }
-
-  test('作業中に SIGTERM で止めると、コンテナを消し、課題を変えずに終わる', async (t) => {
+  test('作業中に強制終了したあとに起動すると、作業せずに報告し、担当者が依頼者に戻る', async (t) => {
     const scenario = await setUp(t);
-    scenario.assignedIssue('endless');
+    const target = scenario.assignedIssue('endless');
+    scenario.startDaemon();
+    await scenario.until('作業が始まる', async () => (await scenario.logs()).includes('終わらない作業を始めます'));
+    await scenario.crash();
+
+    scenario.startDaemon();
+    await scenario.until('待ち始める', () => scenario.output().split('依頼の受け付けを開始しました').length > 2);
+
+    assert.deepEqual(scenario.reports().map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
+    assert.equal(target.assignee?.id, requester.id);
+    assert.equal((await scenario.logNames()).length, 1);
+    await scenario.assertNothingLeft();
+  });
+
+  test('作業中に SIGTERM で止めると、コンテナを消し、途中で止まったことを報告してから終わる', async (t) => {
+    const scenario = await setUp(t);
+    const target = scenario.assignedIssue('endless');
     scenario.startDaemon();
     await scenario.until('作業が始まる', async () => (await scenario.logs()).includes('終わらない作業を始めます'));
     assert.notEqual(await scenario.listContainers(), '');
@@ -292,8 +284,8 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     scenario.stopDaemon();
 
     assert.equal(await scenario.exit(), 0, await scenario.context());
-    assert.equal(await scenario.listContainers(), '');
-    assert.deepEqual(scenario.backlog.updates, []);
-    assert.ok(!(await scenario.logs()).includes(FakeBacklog.API_KEY));
+    assert.deepEqual(scenario.reports().map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
+    assert.equal(target.assignee?.id, requester.id);
+    await scenario.assertNothingLeft();
   });
 });

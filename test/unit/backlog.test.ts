@@ -70,6 +70,14 @@ test('コメントと担当者の変更を1回の更新で送る', async () => {
   assert.deepEqual(backlog.requests[0]?.query, {});
 });
 
+test('コメントを付けて、状態を処理中にする', async () => {
+  backlog.issues = [issue({ issueKey: 'PROJ-1' })];
+  await client.commentAndStart('PROJ-1', '始めます');
+  assert.deepEqual(backlog.updates, [{ comment: '始めます', statusId: '2' }]);
+  assert.equal(backlog.requests.length, 1);
+  assert.equal(backlog.issues[0]?.status.id, 2);
+});
+
 test('担当者が null なら、空文字を送って外す', async () => {
   backlog.issues = [issue({ issueKey: 'PROJ-1' })];
   await client.commentAndAssign('PROJ-1', '報告', null);

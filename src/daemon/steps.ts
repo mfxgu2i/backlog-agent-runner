@@ -9,7 +9,7 @@ import { runContainer, type ContainerOptions, type ContainerResult } from './con
 import type { Git } from './git.ts';
 import { RequestInbox } from './inbox.ts';
 import { attachmentFileName, writeMaterials } from './materials.ts';
-import { commentFor, pullRequestDescription } from './messages.ts';
+import { commentFor, pullRequestDescription, START_COMMENT } from './messages.ts';
 import { stripControlCharacters } from './output-text.ts';
 import type { IssueRequest, Steps, Workspace } from './process-issue.ts';
 import { writePullRequestComments } from './pull-request-comments.ts';
@@ -63,6 +63,10 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         branch: `feature/${issue.issueKey}`,
         log: new RequestLog(join(config.dataDir, 'logs', `${name}.log`), llmApiKey),
       };
+    },
+
+    announceStart({ issue }) {
+      return client.commentAndStart(issue.issueKey, START_COMMENT);
     },
 
     async prepare({ issue, comments, project }, { directory, repo, materials, requests, responses, branch }) {

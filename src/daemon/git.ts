@@ -41,6 +41,7 @@ const gitEnvironment = (): NodeJS.ProcessEnv => ({
 export class Git {
   #timeoutsMs: typeof DEFAULT_TIMEOUTS_MS;
   #running = new Set<ChildProcess>();
+  #isStopped = false;
 
   constructor({ timeoutsMs }: { timeoutsMs?: Partial<typeof DEFAULT_TIMEOUTS_MS> } = {}) {
     this.#timeoutsMs = { ...DEFAULT_TIMEOUTS_MS, ...timeoutsMs };
@@ -126,7 +127,8 @@ export class Git {
     ], { timeoutMs: this.#timeoutsMs.transfer });
   }
 
-  killRunning(): void {
+  stop(): void {
+    this.#isStopped = true;
     for (const child of this.#running) killGroup(child);
   }
 
@@ -159,6 +161,7 @@ export class Git {
     args: string[], read: (stdout: Readable) => Promise<T>,
     { timeoutMs = this.#timeoutsMs.other, input }: RunOptions = {},
   ): Promise<T> {
+    if (this.#isStopped) throw new Error('終了処理中のため、Git を実行しませんでした');
     const child = spawn('git', args, {
       env: gitEnvironment(),
       detached: true,

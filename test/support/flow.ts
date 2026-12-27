@@ -10,6 +10,7 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Issue } from '../../src/daemon/backlog.ts';
+import { START_COMMENT } from '../../src/daemon/messages.ts';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { FakeBacklog } from './fake-backlog.ts';
 import { AI, issue, requester } from './fixtures.ts';
@@ -144,6 +145,7 @@ export async function setUp(
     },
 
     branches: () => git(remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'),
+    reports: () => backlog.updates.filter((update) => update.assigneeId !== undefined),
     pullRequestPosts: () => backlog.requests.filter(
       (request) => request.method === 'POST' && request.path.endsWith('/pullRequests')),
   };
@@ -155,7 +157,9 @@ export async function runOnce(scenario: Scenario, target: Issue): Promise<string
   scenario.startDaemon();
   await scenario.finished(target);
   await scenario.assertNothingLeft();
-  assert.equal(scenario.backlog.updates.length, 1, await scenario.context());
-  assert.equal(scenario.backlog.updates[0]!.assigneeId, String(requester.id));
-  return scenario.backlog.updates[0]!.comment!;
+  const [started, reported, ...rest] = scenario.backlog.updates;
+  assert.deepEqual(started, { comment: START_COMMENT, statusId: '2' }, await scenario.context());
+  assert.equal(reported?.assigneeId, String(requester.id));
+  assert.deepEqual(rest, []);
+  return reported.comment!;
 }

@@ -4,6 +4,8 @@ import type { Verification } from './verify.ts';
 
 const REASON_LIMIT = 5000;
 
+export const START_COMMENT = '作業を始めました。終わったら、この課題のコメントで報告します。';
+
 export const NO_REQUESTER_COMMENT =
   '担当者を戻す相手が分からないので、作業を始めませんでした。プロジェクトのメンバーのアカウントで、担当者を設定し直してください。';
 
@@ -25,7 +27,7 @@ const pullRequestHeadlines: Record<PullRequestChange, string> = {
 const verificationLine = (verification: Verification) =>
   verification.kind === 'passed'
     ? `検証に合格しました（${verification.command}）。`
-    : 'このプロジェクトには検証の設定がないので、検証していません。';
+    : 'このプロジェクトには、PR を作る前の自動の検証が設定されていません。';
 
 function shortened(reason: string): string {
   const characters = Array.from(reason);
@@ -35,10 +37,8 @@ function shortened(reason: string): string {
 
 export function commentFor(outcome: Outcome): string {
   switch (outcome.kind) {
-    case 'pullRequest': {
-      const headline = pullRequestHeadlines[outcome.change];
-      return `${headline}\n${outcome.url}\n\n${outcome.report}\n\n${verificationLine(outcome.verification)}`;
-    }
+    case 'pullRequest':
+      return `${pullRequestHeadlines[outcome.change]}\n${outcome.url}\n\n${outcome.report}`;
     case 'noChange': {
       const headline = outcome.hasClosedPullRequest
         ? '今回は新しいコミットがなく、前の PR は閉じたかマージ済みなので、PR は作っていません。'
@@ -47,6 +47,8 @@ export function commentFor(outcome: Outcome): string {
     }
     case 'question':
       return `確認したいことがあります。コメントで答えて、担当者をエージェント用アカウントに戻してください。\n\n${outcome.question}`;
+    case 'interrupted':
+      return INTERRUPTED_COMMENT;
     case 'failure': {
       const pushed = outcome.stage === 'PR の作成か更新'
         ? '\n課題用ブランチへの push は済んでいます。PR の状態を確かめてください。'

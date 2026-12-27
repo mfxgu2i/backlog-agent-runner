@@ -1,33 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commentFor, NO_REQUESTER_COMMENT, pullRequestDescription } from '../../src/daemon/messages.ts';
+import { commentFor, INTERRUPTED_COMMENT, NO_REQUESTER_COMMENT, pullRequestDescription } from '../../src/daemon/messages.ts';
 
 const url = 'https://example.backlog.jp/git/PROJ/website/pullRequests/1';
 const passed = { kind: 'passed', command: 'npm test' } as const;
-const pullRequest = { kind: 'pullRequest', url, change: 'created', report: '報告', verification: passed } as const;
+const pullRequest = { kind: 'pullRequest', url, change: 'created', report: '報告' } as const;
 
 test('PR を作ったことを伝える', () => {
-  assert.equal(commentFor(pullRequest), `PR を作りました。\n${url}\n\n報告\n\n検証に合格しました（npm test）。`);
+  assert.equal(commentFor(pullRequest), `PR を作りました。\n${url}\n\n報告`);
 });
 
 test('開いている PR を更新したことを伝える', () => {
   assert.equal(
     commentFor({ ...pullRequest, change: 'updated' }),
-    `PR を更新しました。\n${url}\n\n報告\n\n検証に合格しました（npm test）。`,
+    `PR を更新しました。\n${url}\n\n報告`,
   );
 });
 
 test('新しいコミットがなく、開いている PR が変わっていないことを伝える', () => {
   assert.equal(
     commentFor({ ...pullRequest, change: 'unchanged' }),
-    `今回は新しいコミットがないので、PR は変わっていません。\n${url}\n\n報告\n\n検証に合格しました（npm test）。`,
-  );
-});
-
-test('検証していないことを伝える', () => {
-  assert.equal(
-    commentFor({ ...pullRequest, verification: { kind: 'skipped' } }),
-    `PR を作りました。\n${url}\n\n報告\n\nこのプロジェクトには検証の設定がないので、検証していません。`,
+    `今回は新しいコミットがないので、PR は変わっていません。\n${url}\n\n報告`,
   );
 });
 
@@ -48,6 +41,10 @@ test('変更なし、質問、失敗を伝える', () => {
     commentFor({ kind: 'failure', stage: 'push', reason: '原因' }),
     'pushで失敗したので、作業を完了できませんでした。\n\n原因',
   );
+});
+
+test('途中で止まったことを伝える', () => {
+  assert.equal(commentFor({ kind: 'interrupted' }), INTERRUPTED_COMMENT);
 });
 
 test('PR の作成か更新で失敗したら、push が済んでいることを伝える', () => {
@@ -72,7 +69,7 @@ test('PR の説明文は、説明、検証の行、課題を空行で区切っ�
   );
   assert.equal(
     pullRequestDescription(submitted, { kind: 'skipped' }, 'PROJ-1'),
-    '説明\n\nこのプロジェクトには検証の設定がないので、検証していません。\n\n関連する課題: PROJ-1',
+    '説明\n\nこのプロジェクトには、PR を作る前の自動の検証が設定されていません。\n\n関連する課題: PROJ-1',
   );
 });
 

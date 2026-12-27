@@ -11,7 +11,7 @@ export type RecordedRequest = {
   contentType: string | undefined; body: Record<string, string>;
 };
 type Override = { status: number; body: unknown } | 'hang';
-type Target = { method: string; path: RegExp };
+type Target = { method: string; path: RegExp; field?: string };
 
 export class FakeBacklog {
   static readonly API_KEY = 'secret-key';
@@ -70,7 +70,7 @@ export class FakeBacklog {
 
     let override: Override | undefined;
     const target = this.#override?.target;
-    if (!target || (target.method === method && target.path.test(url.pathname))) {
+    if (!target || (target.method === method && target.path.test(url.pathname) && (!target.field || target.field in body))) {
       override = this.#override?.response;
       this.#override = undefined;
     }
@@ -121,6 +121,7 @@ export class FakeBacklog {
       const target = this.issues.find((each) => each.issueKey === match?.[1]);
       if (!target) return send(response, 404, { errors: [{ message: '課題がありません' }] });
       this.updates.push(body);
+      if (body.statusId !== undefined) target.status = { id: Number(body.statusId) };
       if (!this.ignoreAssigneeChange && body.assigneeId !== undefined) {
         const id = Number(body.assigneeId);
         target.assignee = body.assigneeId === ''

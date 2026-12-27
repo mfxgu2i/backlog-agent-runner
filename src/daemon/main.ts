@@ -18,21 +18,35 @@ import { assertNotRoot, loadSettings } from './settings.ts';
 import { clearCurrentIssue, clearReady, writeCurrentIssue, writeReady } from './state-files.ts';
 import { createSteps } from './steps.ts';
 
-function exitOnSignal(git: Git, label: string): void {
-  const exit = (signal: NodeJS.Signals) => {
+function stopOnSignal(git: Git, label: string) {
+  const stopping = new AbortController();
+  let isWorking = false;
+  const stop = (signal: NodeJS.Signals) => {
+    if (stopping.signal.aborted) return;
+    stopping.abort();
     logger.info('stop', `${signal} を受信したため、Git を停止し、コンテナを削除して終了します`);
     try {
-      git.killRunning();
+      git.stop();
       removeContainersBeforeExit(label);
     } catch (error) {
       logger.error('stop', `終了処理に失敗しました: ${messageOf(error)}`);
       process.exit(1);
     }
-    process.exit(0);
+    if (!isWorking) process.exit(0);
+    logger.info('stop', '作業中の課題に報告してから終了します');
   };
-  process.on('SIGINT', exit);
-  process.on('SIGTERM', exit);
-  process.on('SIGHUP', exit);
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  process.on('SIGHUP', stop);
+  return {
+    stopping: stopping.signal,
+    async finishBeforeExit(work: () => Promise<void>): Promise<void> {
+      isWorking = true;
+      await work();
+      if (stopping.signal.aborted) process.exit(0);
+      isWorking = false;
+    },
+  };
 }
 
 async function assertBranchesExist(client: BacklogClient, git: Git, project: ProjectConfig): Promise<void> {
@@ -68,7 +82,7 @@ export async function start({ directory, env, backlogBaseUrl, pollSeconds }: {
   }
 
   const label = `backlog-agent-runner=${ai.id}`;
-  exitOnSignal(git, label);
+  const { stopping, finishBeforeExit } = stopOnSignal(git, label);
   await removeLeftoverContainers(label);
   const work = join(config.dataDir, 'work');
   for (const each of [work, join(config.dataDir, 'logs')]) await mkdir(each, { recursive: true });
@@ -88,14 +102,16 @@ export async function start({ directory, env, backlogBaseUrl, pollSeconds }: {
     async work(request) {
       logger.info('work', `${request.issue.issueKey} の作業を開始します`);
       await assertImageExists(images.get(request.project.key)!);
-      await writeCurrentIssue(directory, request.issue.issueKey);
-      await processIssue(request, {
-        ...steps,
-        async report(...reported) {
-          await steps.report(...reported);
-          await clearCurrentIssue(directory);
-        },
-      }, config.limits);
+      await finishBeforeExit(async () => {
+        await writeCurrentIssue(directory, request.issue.issueKey);
+        await processIssue(request, {
+          ...steps,
+          async report(...reported) {
+            await steps.report(...reported);
+            await clearCurrentIssue(directory);
+          },
+        }, config.limits, stopping);
+      });
       logger.info('work', `${request.issue.issueKey} の作業が終了しました`);
     },
     async releaseWithoutRequester(issue) {

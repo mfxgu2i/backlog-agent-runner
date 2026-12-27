@@ -16,6 +16,7 @@ type Options = { query?: [string, string][]; form?: Record<string, string> };
 
 const TIMEOUT_MS = 30_000;
 const PAGE_SIZE = 100;
+const IN_PROGRESS_ISSUE_STATUS = 2;
 const CLOSED_ISSUE_STATUS = 4;
 const OPEN_PULL_REQUEST_STATUS = 1;
 const UNSUPPORTED_CHARACTERS = /[\u{10000}-\u{10ffff}]/gu;
@@ -92,6 +93,12 @@ export class BacklogClient {
 
   downloadAttachment(issueKey: string, attachmentId: number): Promise<Uint8Array> {
     return this.#send('GET', `/api/v2/issues/${issueKey}/attachments/${attachmentId}`);
+  }
+
+  async commentAndStart(issueKey: string, comment: string): Promise<void> {
+    await this.#send('PATCH', `/api/v2/issues/${issueKey}`, {
+      form: { comment, statusId: String(IN_PROGRESS_ISSUE_STATUS) },
+    });
   }
 
   async commentAndAssign(issueKey: string, comment: string, assigneeId: number | null): Promise<void> {
