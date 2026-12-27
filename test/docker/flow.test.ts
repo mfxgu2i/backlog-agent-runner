@@ -63,6 +63,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const branch = `feature/${target.issueKey}`;
     scenario.startDaemon();
     await scenario.finished(target);
+    assert.equal(scenario.pullRequestPosts().length, 1, await scenario.context());
     const first = await git(scenario.remote, 'rev-parse', branch);
 
     scenario.backlog.comments.push(comment({
@@ -89,6 +90,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const branch = `feature/${target.issueKey}`;
     scenario.startDaemon();
     await scenario.finished(target);
+    assert.equal(scenario.pullRequestPosts().length, 1, await scenario.context());
     const first = await git(scenario.remote, 'rev-parse', branch);
 
     target.description = '筋書き: noCommit';
@@ -112,6 +114,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     const branch = `feature/${target.issueKey}`;
     scenario.startDaemon();
     await scenario.finished(target);
+    assert.equal(scenario.pullRequestPosts().length, 1, await scenario.context());
     const first = await git(scenario.remote, 'rev-parse', branch);
 
     scenario.backlog.pullRequests[0]!.status = { id: 2, name: 'Closed' };
