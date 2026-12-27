@@ -20,5 +20,7 @@ COPY src/shared src/shared/
 COPY src/container src/container/
 RUN chmod -R u=rwX,go=rX /opt/agent
 
-RUN mkdir -p /home/agent && chmod 1777 /home/agent
+COPY images/base/skills /home/agent/.claude/skills/
+RUN chmod -R u=rwX,go=rX /home/agent/.claude/skills \
+  && chmod 1777 /home/agent /home/agent/.claude
 ENV HOME=/home/agent DISABLE_AUTOUPDATER=1

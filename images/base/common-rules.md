@@ -39,6 +39,9 @@
 - 変更が必要なかったときも、理由を `report` に書いて `submit` を呼ぶ
 - 作業の途中で、調べても決められず、推測しないと進められないことが出たときも、`ask` を呼ぶ
 - `description`、`report`、`openItems`、`question` は、`request.md` に書かれた記法で書き、自分のことは「私」と書く
+- `description`、`report`、`openItems`、`question` は、渡す前に `yomiyasu` スキルで、本文だけを返す指定で推敲する
+- `yomiyasu` スキルの検査のスクリプトは入っていないので実行せず、スキルの `references/review-points.md` にある「目視の点検」に沿って確かめる
+- サイトの文言やリポジトリの文書には、課題で頼まれたときだけ `yomiyasu` スキルを使う
 - Backlog が受け付けないので、`submit` と `ask` に渡す文章に絵文字を使わない
 - 途中経過や次の予定を書いただけで終えると依頼が失敗になるので、`submit` か `ask` が受け付けられるまで作業を終えない
 - どちらかが受け付けられたら、作業を終える

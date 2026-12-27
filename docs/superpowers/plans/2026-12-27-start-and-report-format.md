@@ -51,7 +51,7 @@
 
 ### 3. ベースイメージに `yomiyasu` を入れ、共通ルールを直す
 
-- 1.0.8 の `SKILL.md`、`references/`、`LICENSE` を `images/base/skills/yomiyasu/` に置き、イメージの `/home/agent/.claude/skills/` に写す
+- 3.6.1 の `SKILL.md`、`references/`、`LICENSE` を `images/base/skills/yomiyasu/` に置き、イメージの `/home/agent/.claude/skills/` に写す
 - 共通ルールに、着手の伝え方、「私」と書くこと、`yomiyasu` の使い方を足す
 - `image.test.ts` で、登録のないユーザー番号でもスキルが読み込まれることを確かめる
 

@@ -33,7 +33,7 @@ describe('npm のパッケージ', { timeout: 300_000 }, () => {
     const allowed = /^(dist\/|images\/|src\/container\/|src\/shared\/|(package\.json|npm-shrinkwrap\.json|\.dockerignore)$)/;
     assert.deepEqual(files.filter((name) => !allowed.test(name)), []);
     for (const name of [
-      'dist/cli.js', 'images/base/Dockerfile', 'images/examples/php/Dockerfile', 'npm-shrinkwrap.json', '.dockerignore',
+      'dist/cli.js', 'images/base/Dockerfile', 'images/base/skills/yomiyasu/SKILL.md', 'images/base/skills/yomiyasu/LICENSE', 'images/examples/php/Dockerfile', 'npm-shrinkwrap.json', '.dockerignore',
     ]) assert.ok(files.includes(name), name);
   });
 

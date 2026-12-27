@@ -110,24 +110,32 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
     });
   });
 
+  test('登録のないユーザー番号でも、run-agent で動かした Claude Code が yomiyasu スキルを読み込む', async () => {
+    const script = 'mkdir -p /tmp/work/repo && run-agent | grep -m1 \'"subtype":"init"\'';
+    const env = ['AGENT_WORK_DIR=/tmp/work', 'LLM_BUDGET_USD=1', 'LLM_API_KEY=dummy', 'CLAUDE_CODE_MAX_RETRIES=0'];
+    const options = ['--network', 'none', ...env.flatMap((each) => ['--env', each])];
+    const { skills } = JSON.parse(await dockerRun(['sh', '-c', script], options));
+    assert.ok(skills.includes('yomiyasu'), JSON.stringify(skills));
+  });
+
   test('HOME に書けて、持ち主の違うリポジトリで Git が使える', async () => {
     const script = 'touch "$HOME/file" && git init -q /tmp/repo && git config --system --get safe.directory';
     assert.equal(await dockerRun(['sh', '-c', script]), '*\n');
   });
 
-  test('エージェントは /opt/agent を書き換えられない', async () => {
-    const script = 'find /opt/agent \\( -writable -o ! -user root \\) -print';
+  test('エージェントは /opt/agent とスキルを書き換えられない', async () => {
+    const script = 'find /opt/agent /home/agent/.claude/skills \\( -writable -o ! -user root \\) -print';
     assert.equal(await dockerRun(['sh', '-c', script]), '');
   });
 
-  test('自分しか読めない権限のファイルから作っても、エージェントは /opt/agent を読めて、書けるのは root だけになる', async (t) => {
+  test('自分しか読めない権限のファイルから作っても、エージェントは /opt/agent とスキルを読めて、書けるのは root だけになる', async (t) => {
     const context = await temporaryDirectory(t);
     for (const path of ['.dockerignore', 'package.json', 'npm-shrinkwrap.json', 'src/container', 'src/shared', 'images/base']) {
       await cp(join(root, path), join(context, path), { recursive: true });
     }
     await run('chmod', ['-R', 'u=rwX,go=', context]);
     const built = await buildTemporaryImage(t, 'images/base/Dockerfile', context);
-    const script = 'find /opt/agent \\( ! -readable -o -type d ! -executable -o ! -type l -perm /022 -o ! -user root \\) -print';
+    const script = 'find /opt/agent /home/agent/.claude/skills \\( ! -readable -o -type d ! -executable -o ! -type l -perm /022 -o ! -user root \\) -print';
     assert.equal(await dockerRun(['sh', '-c', script], [], built), '');
   });
 
