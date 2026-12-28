@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, stat, writeFile } f
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join, relative } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import { parse } from 'yaml';
 import { removeTree } from '../../src/daemon/remove-tree.ts';
 import { loadSettings } from '../../src/daemon/settings.ts';
 import { shellQuote } from '../../src/init/env-file.ts';
@@ -28,7 +29,7 @@ let directory: string;
 let backlog: FakeBacklog;
 
 const answers = [
-  'example.backlog.jp', FakeBacklog.API_KEY, 'はい', LLM_KEY, 'PROJ', 'website', USUAL_SSH, 'main', 'staging', 'none',
+  'example.backlog.jp', FakeBacklog.API_KEY, 'はい', LLM_KEY, 'PROJ', 'website', USUAL_SSH, 'main', 'staging', 'none', 'はい',
 ];
 const withKey = (...paths: string[]) =>
   [...answers.slice(0, 6), ...paths.flatMap((path) => [KEY_FILE, path]), ...answers.slice(7)];
@@ -106,10 +107,18 @@ test('ほかのユーザーも読めるディレクトリがすでにあれば�
 });
 
 test('ブランチと検証のコマンドは、何も入れなければ、既定のブランチと none になる', async () => {
-  await run(scripted([...answers.slice(0, 7), '', '', '']));
+  await run(scripted([...answers.slice(0, 7), '', '', '', 'はい']));
   const [project] = (await loadSettings(directory, {})).config.projects;
   assert.deepEqual([project!.baseBranch, project!.targetBranch, project!.verify], ['main', 'main', 'none']);
 });
+
+for (const [answer, projectSearch] of [['はい', true], ['いいえ', false]] as const) {
+  test(`過去の課題とドキュメントを調べさせるかに「${answer}」と答えると、設定に projectSearch: ${projectSearch} を書く`, async () => {
+    await run(scripted([...answers.slice(0, -1), answer]));
+    const written = parse(await readFile(join(directory, 'config.yaml'), 'utf8'));
+    assert.equal(written.projects.PROJ.projectSearch, projectSearch);
+  });
+}
 
 test('プロジェクトを ID で答えても、設定にはキーを書く', async () => {
   await run(scripted([...answers.slice(0, 4), String(backlog.projectId), ...answers.slice(5)]));
@@ -218,11 +227,12 @@ for (const file of ['config.yaml', '.env']) {
   });
 }
 
-test('アカウントと鍵を選ぶときの注意と、次のコマンド、見本の場所を示す', async () => {
+test('アカウントと鍵、調べさせるかを選ぶときの注意と、次のコマンド、見本の場所を示す', async () => {
   const prompter = scripted(answers);
   await run(prompter);
   assert.match(prompter.said(), new RegExp(`${AI.name}[\\s\\S]*担当する課題は、すべて作業の対象になります`));
   assert.match(prompter.said(), /自分の Backlog アカウントの鍵で接続すると、自分の名前で push されます/);
+  assert.match(prompter.said(), /過去の課題やドキュメントにパスワードなどが書かれていると、エージェントにも渡ります/);
   assert.match(prompter.said(), /backlog-agent-runner start/);
   assert.ok(prompter.said().includes(join(packageRoot, 'images', 'examples')));
   for (const key of [FakeBacklog.API_KEY, LLM_KEY]) assert.ok(!prompter.said().includes(key));
