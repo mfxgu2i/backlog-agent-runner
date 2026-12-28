@@ -288,6 +288,18 @@ test('手元の環境変数を Git に引き継がない', async (t) => {
   }
 });
 
+test('常駐プロセスを動かすユーザーの Git の設定を読まない', async (t) => {
+  const { root, remote, cloneForWork } = await createFixture(t);
+  await writeFile(join(root, '.gitconfig'), `[url "/nonexistent/"]\n\tinsteadOf = ${remote}\n`);
+  const home = process.env.HOME;
+  process.env.HOME = root;
+  try {
+    assert.equal((await cloneForWork('feature/PROJ-1')).startCommit, baseCommit);
+  } finally {
+    process.env.HOME = home;
+  }
+});
+
 test('SSH の接続に GIT_SSH_COMMAND と ssh-agent を使い、失敗した操作と標準エラーを例外に入れる', async (t) => {
   const { root } = await createFixture(t);
   const ssh = join(root, 'fake-ssh');

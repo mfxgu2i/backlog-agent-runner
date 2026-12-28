@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { afterEach, beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, mock, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BacklogClient } from '../../src/daemon/backlog.ts';
 import type { Config } from '../../src/daemon/config.ts';
@@ -241,6 +241,13 @@ test('開いている PR が2つあれば、新しいほうを置き換える', 
   assert.match(opened.url, /\/pullRequests\/9$/);
 });
 
+test('閉じた PR しかなければ、書き換えずに新しい PR を作る', async () => {
+  backlog.pullRequests = [pullRequest({ number: 3, status: { id: 2, name: 'Closed' } })];
+  const opened = await steps.openPullRequest(request, steps.createWorkspace(request), submitted, { kind: 'skipped' });
+  assert.deepEqual(opened, { url: `${backlog.url}/git/PROJ/website/pullRequests/4`, change: 'created' });
+  assert.equal(backlog.pullRequests[0]?.summary, 'PR の件名');
+});
+
 test('課題用ブランチから統合先への PR がすでにあるかを、閉じたものも含めて調べる', async () => {
   const workspace = steps.createWorkspace(request);
   assert.equal(await steps.hasPullRequest(request, workspace), false);
@@ -263,6 +270,21 @@ test('検証の出力は、プロジェクトの記法のコードブロック�
     kind: 'failure', stage: '検証', reason: '理由', isExplained: true, output: `出力 ${KEY}`,
   });
   assert.match(backlog.updates[0]?.comment ?? '', /\n\n\{code\}\n出力 \*\*\*\n\{\/code\}\n\n/);
+});
+
+test('検証が検証の時間の上限を超えたら、作業の時間の上限を待たずに、時間切れの不合格にする', { timeout: 20_000 }, async () => {
+  Object.assign(config.limits, { workMinutes: 60, verifyMinutes: 1 });
+  request.project = { ...request.project, verify: 'npm test' };
+  await useDocker('setTimeout(() => {}, 10_000);');
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const verifying = steps.verify(request, steps.createWorkspace(request), 'commit');
+    while (!(await readdir(binDir)).includes('verify-pid'));
+    mock.timers.tick(60_000);
+    assert.deepEqual(await verifying, { kind: 'failed', command: 'npm test', timedOut: true, outputTail: '' });
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test('応答を書けなければ、コンテナを止めてから失敗する', { timeout: 20_000 }, async () => {
