@@ -23,6 +23,7 @@
   ],
   "scripts": {
     "typecheck": "tsc",
+    "lint": "oxlint",
     "test": "node --test \"test/unit/**/*.test.ts\"",
     "test:docker": "node --test \"test/docker/**/*.test.ts\"",
     "test:service": "node --test \"test/service/**/*.test.ts\"",
@@ -36,6 +37,8 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "oxlint": "1.99",
+    "oxlint-tsgolint": "7.1",
     "typescript": "7.1"
   }
 }

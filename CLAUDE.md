@@ -35,6 +35,7 @@ Superpowers のスキルに沿って、設計・計画・実装の順に進め�
 | 確かめること | コマンド | 必要なもの |
 |---|---|---|
 | 型 | `npm run typecheck` | なし |
+| 型検査では見つからない間違い | `npm run lint` | なし |
 | 単体テスト | `npm test` | なし |
 | 単体テストの1ファイルだけ | `node --test test/unit/<名前>.test.ts` | なし |
 | コンテナの動作と、依頼から報告までの流れ | `npm run test:docker` | Docker |
