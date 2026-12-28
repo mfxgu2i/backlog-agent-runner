@@ -65,7 +65,7 @@ export const baseTools: Tools<Exclude<AgentRequest, LookupRequest>> = {
 
 export const lookupTools: Tools<LookupRequest> = {
   search_project: {
-    description: '同じプロジェクトの過去の課題とそのコメント、ドキュメントを、語で探す。空白で区切るとすべての語を含むもの、大文字の OR を挟むとどれかを含むものを探す。類義語では見つからない。',
+    description: '同じプロジェクトの過去の課題とそのコメント、ドキュメントを、語で探す。依頼と手元の資料では情報が足りないときに使う。空白で区切るとすべての語を含むもの、大文字の OR を挟むとどれかを含むものを探す。類義語では見つからない。',
     inputSchema: searchShape,
   },
   read_project: {
