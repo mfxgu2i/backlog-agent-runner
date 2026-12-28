@@ -65,6 +65,10 @@ describe('検証', { concurrency: true, timeout: 120_000 }, () => {
     assert.equal((await verifyWith('touch /src/repo.git/x')).kind, 'failed');
   });
 
+  test('検証のコンテナからは、外につながる', async () => {
+    assert.equal((await verifyWith('grep -q ^eth0 /proc/net/route')).kind, 'passed');
+  });
+
   test('コミットを展開できなければ、検証コマンドを動かさず、Git の出力を付けて不合格にする', async () => {
     const result = await verifyWith('echo 動いた', { commit: '0'.repeat(40) });
     assert.equal(result.kind, 'failed');

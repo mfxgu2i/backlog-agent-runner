@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -29,7 +29,7 @@ async function createFixture() {
   await mkdir(outputDirectory);
 
   return {
-    directory, repository, other, commit,
+    directory, repository, other, commit, outputDirectory,
     async bundleOrFindProblem() {
       const name = `bundle-test-${randomUUID()}`;
       try {
@@ -103,6 +103,16 @@ describe('コミットし忘れの確認と、コミットの取り出し', { co
     assert.equal(await bundleOrFindProblem(), undefined);
     assert.deepEqual(await importCommits(), { commit, hasNewCommits: true });
     assert.equal(existsSync(marker), false);
+  });
+
+  test('仕込まれたコマンドが取り出しのコンテナで動いても、外につながらず、作業のリポジトリを書き換えられない', async () => {
+    const { repository, outputDirectory, bundleOrFindProblem } = await createFixture();
+    await git(repository, 'config', 'core.fsmonitor', 'cat /proc/net/route > /out/route; touch /src/repo/planted; false');
+    await bundleOrFindProblem();
+    const route = await readFile(join(outputDirectory, 'route'), 'utf8');
+    assert.match(route, /^Iface/);
+    assert.doesNotMatch(route, /eth/);
+    assert.equal(existsSync(join(repository, 'planted')), false);
   });
 
   for (const [name, trick] of [

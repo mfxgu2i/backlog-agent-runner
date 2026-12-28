@@ -60,8 +60,9 @@ describe('コンテナの実行', { concurrency: true, timeout: 120_000 }, () =>
   before(buildTestImage);
 
   test('権限を外し、常駐プロセスと同じユーザー番号で動かす', async () => {
-    const { logged } = await run('id -u; id -g; grep -E "CapEff|NoNewPrivs" /proc/self/status');
+    const { logged } = await run('id -u; id -g; grep -E "CapBnd|CapEff|NoNewPrivs" /proc/self/status');
     assert.match(logged, new RegExp(`^${process.getuid?.()}\n${process.getgid?.()}\n`));
+    assert.match(logged, /CapBnd:\s+0+$/m);
     assert.match(logged, /CapEff:\s+0+$/m);
     assert.match(logged, /NoNewPrivs:\s+1/);
   });

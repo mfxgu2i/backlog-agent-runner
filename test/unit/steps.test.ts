@@ -149,6 +149,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
   assert.ok(args.includes('proj-image'));
   assert.match(args[args.indexOf('--name') + 1] ?? '', /^backlog-agent-work-[0-9a-f-]{36}$/);
   assert.equal(args[args.indexOf('--label') + 1], 'test-label');
+  assert.equal(args[args.indexOf('--network') + 1], 'bridge');
   assert.deepEqual(args.flatMap((each, index) => (args[index - 1] === '--mount' ? [each] : [])), [
     `type=bind,source=${workspace.repo},target=/work/repo`,
     `type=bind,source=${workspace.materials},target=/work/materials,readonly`,
