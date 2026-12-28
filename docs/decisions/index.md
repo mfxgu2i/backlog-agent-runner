@@ -13,3 +13,4 @@
 - [Backlog Git に接続する SSH の鍵は、ツールの設定で指定せず、ふだんの SSH の設定に任せる](0011-use-ssh-config-for-backlog-git.md) — Backlog Git への接続方法や、接続に使う SSH の鍵の選び方を変える前に読む
 - [API キーは専用のファイルに保存し、常駐プロセスが起動するときに自分で読む](0012-how-to-pass-api-keys.md) — API キーの保存場所・常駐プロセスへの渡し方・環境変数の名前を変える前に読む
 - [常駐プロセスは OS の機能に登録し、動かすユーザーの権限で常駐させる](0013-register-daemon-with-os-per-user.md) — 常駐プロセスの自動起動・起動し直し・停止の方法や、対応する OS を変える前に読む
+- [Lint には Oxlint を使い、Claude Code が作業を終えるときに型検査と一緒に実行する](0014-lint-with-oxlint-on-stop.md) — Lint のツールやルールと、型検査と Lint を自動で実行するタイミングを変える前に読む
