@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+umask 077
+mkdir /tmp/proxy
+printf '%s\n' $ALLOWED_HOSTS > /tmp/proxy/allowed-hosts
+: > /tmp/proxy/llm-relay.conf
+if [ -n "${LLM_API_KEY:-}" ]; then
+  sed "s/@LLM_API_KEY@/$LLM_API_KEY/" /opt/agent/images/base/llm-relay.conf > /tmp/proxy/llm-relay.conf
+fi
+openssl req -x509 -batch -quiet -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=proxy \
+  -keyout /tmp/proxy/sni-check.pem -out /tmp/proxy/sni-check.pem
+exec squid -N -f /opt/agent/images/base/squid.conf

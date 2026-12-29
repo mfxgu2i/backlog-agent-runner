@@ -1,7 +1,8 @@
 FROM node:26-trixie-slim
 
+# GnuTLS 版の squid では、LLM の API への TLS の接続に失敗する
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git \
+  && apt-get install -y --no-install-recommends ca-certificates git squid-openssl \
   && rm -rf /var/lib/apt/lists/*
 RUN git config --system --add safe.directory '*'
 RUN npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 \
@@ -16,6 +17,8 @@ RUN npm ci --omit=dev \
   && rm -rf /root/.npm
 COPY images/base/mcp.json ./
 COPY images/base/common-rules.md images/base/project-search-rules.md images/base/
+COPY images/base/squid.conf images/base/llm-relay.conf images/base/
+COPY --chmod=755 images/base/run-proxy images/base/wait-for-proxy /usr/local/bin/
 COPY src/shared src/shared/
 COPY src/container src/container/
 RUN chmod -R u=rwX,go=rX /opt/agent

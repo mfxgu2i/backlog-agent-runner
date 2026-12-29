@@ -1,0 +1,6 @@
+#!/bin/bash
+# 照合用の待ち受けは、起動時の Squid が使えないとみなし、最初の要求が失敗するまで使われないので、ここで一度通す
+until {
+  printf 'CONNECT registry.npmjs.org:443 HTTP/1.1\r\nHost: registry.npmjs.org:443\r\n\r\n' >&3
+  read -r _ status _ <&3 && [ "$status" = 200 ]
+} 3<> /dev/tcp/proxy/3128; do sleep 0.1; done 2> /dev/null
