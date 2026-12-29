@@ -29,7 +29,7 @@ const namesIn = (directory: string) => readdir(directory).catch((error: NodeJS.E
 });
 
 export async function setUp(
-  t: TestContext, { verify = 'none', workMinutes = 60, daemonScript = sourceDaemonScript, projectSearch = true } = {},
+  t: TestContext, { verify = 'none', workMinutes = 60, daemonScript = sourceDaemonScript, projectSearch = true, allowedHosts = [] as string[] } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'flow-'));
   const remote = await createRemote(directory, 'staging');
@@ -47,11 +47,13 @@ export async function setUp(
     dataDir,
     pollSeconds: 60,
     limits: { workMinutes, verifyMinutes: 5, usd: 5 },
-    projects: { PROJ: { repository: 'website', baseBranch: 'main', targetBranch: 'staging', dockerfile, verify, projectSearch } },
+    projects: { PROJ: { repository: 'website', baseBranch: 'main', targetBranch: 'staging', dockerfile, verify, projectSearch, allowedHosts } },
   }));
 
   const listContainers = async () =>
     (await execFileAsync('docker', ['ps', '--all', '--quiet', '--filter', `label=${label}`])).stdout.trim();
+  const listNetworks = async () =>
+    (await execFileAsync('docker', ['network', 'ls', '--quiet', '--filter', `label=${label}`])).stdout.trim();
   const logNames = () => namesIn(join(dataDir, 'logs'));
   const logs = async () => (await Promise.all(
     (await logNames()).map((name) => readFile(join(dataDir, 'logs', name), 'utf8')))).join('\n');
@@ -90,6 +92,10 @@ export async function setUp(
       async () => {
         const left = await listContainers();
         if (left) await execFileAsync('docker', ['rm', '--force', ...left.split('\n')]);
+      },
+      async () => {
+        const left = await listNetworks();
+        if (left) await execFileAsync('docker', ['network', 'rm', ...left.split('\n')]);
       },
       () => backlog.close(),
       () => removeTree(directory),
@@ -138,6 +144,7 @@ export async function setUp(
 
     async assertNothingLeft(): Promise<void> {
       assert.equal(await listContainers(), '', 'コンテナが残っています');
+      assert.equal(await listNetworks(), '', 'ネットワークが残っています');
       assert.deepEqual(await namesIn(join(dataDir, 'work')), [], '作業ディレクトリが残っています');
       const written = [await logs(), ...backlog.updates.map((update) => update.comment)].join('\n');
       assert.ok(!written.includes(FakeBacklog.API_KEY), 'Backlog の API キーが残っています');

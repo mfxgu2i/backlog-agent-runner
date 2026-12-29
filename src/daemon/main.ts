@@ -13,6 +13,7 @@ import { acquireLock } from './lock.ts';
 import { findNext, runLoop } from './loop.ts';
 import { NO_REQUESTER_COMMENT } from './messages.ts';
 import { processIssue } from './process-issue.ts';
+import { removeLeftoverNetworks } from './proxy.ts';
 import { removeTree } from './remove-tree.ts';
 import { removeOldLogs } from './request-log.ts';
 import { assertNotRoot, loadSettings } from './settings.ts';
@@ -85,6 +86,8 @@ export async function start({ directory, env, backlogBaseUrl, pollSeconds }: {
   const label = `backlog-agent-runner=${ai.id}`;
   const { stopping, finishBeforeExit } = stopOnSignal(git, label);
   await removeLeftoverContainers(label);
+  await removeLeftoverNetworks(label).catch((error: unknown) =>
+    logger.warn('start', `残ったネットワークを消せませんでした: ${messageOf(error)}`));
   const work = join(config.dataDir, 'work');
   const logs = join(config.dataDir, 'logs');
   for (const each of [work, logs]) await mkdir(each, { recursive: true });
@@ -95,7 +98,9 @@ export async function start({ directory, env, backlogBaseUrl, pollSeconds }: {
   for (const project of config.projects) await assertBranchesExist(client, git, project);
   logger.info('image', 'イメージを準備しています...');
   const images = await prepareImages({ directory, config });
-  const steps = createSteps({ client, git, config, images, ai, llmApiKey, label });
+  const steps = createSteps({
+    client, git, config, images: images.projects, proxyImage: images.base, ai, llmApiKey, label,
+  });
   await writeReady(config.dataDir, ai.name);
   logger.success('ready', `依頼の受け付けを開始しました（プロジェクト: ${config.projects.map(({ key }) => key).join(', ')}）`);
 
@@ -103,7 +108,7 @@ export async function start({ directory, env, backlogBaseUrl, pollSeconds }: {
     findNext: () => findNext(client, { projects, ai }),
     async work(request) {
       logger.info('work', `${request.issue.issueKey} の作業を開始します`);
-      await assertImageExists(images.get(request.project.key)!);
+      for (const image of [images.projects.get(request.project.key)!, images.base]) await assertImageExists(image);
       await removeOldLogs(logs, new Date()).catch((error: unknown) =>
         logger.warn('log', `古いログを消せませんでした: ${messageOf(error)}`));
       await finishBeforeExit(async () => {

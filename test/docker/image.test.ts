@@ -122,7 +122,7 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
 
   test('登録のないユーザー番号でも、run-agent で動かした Claude Code が yomiyasu スキルを読み込む', async () => {
     const script = 'mkdir -p /tmp/work/repo && run-agent | grep -m1 \'"subtype":"init"\'';
-    const env = ['AGENT_WORK_DIR=/tmp/work', 'LLM_BUDGET_USD=1', 'LLM_API_KEY=dummy', 'CLAUDE_CODE_MAX_RETRIES=0'];
+    const env = ['AGENT_WORK_DIR=/tmp/work', 'LLM_BUDGET_USD=1', 'LLM_BASE_URL=http://proxy:3129', 'CLAUDE_CODE_MAX_RETRIES=0'];
     const options = ['--network', 'none', ...env.flatMap((each) => ['--env', each])];
     const { skills } = JSON.parse(await dockerRun(['sh', '-c', script], options));
     assert.ok(skills.includes('yomiyasu'), JSON.stringify(skills));

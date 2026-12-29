@@ -24,16 +24,21 @@ const fs = require('node:fs');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { execFileSync } = require('node:child_process');
 const [command, ...args] = process.argv.slice(2);
+fs.appendFileSync(__dirname + '/calls', JSON.stringify([command, ...args]) + '\\n');
+if (['network', 'exec', 'logs'].includes(command)) process.exit();
 const container = command === 'create' ? args[args.indexOf('--name') + 1] : args.at(-1);
-const state = (name) => __dirname + '/' + container.split('-')[2] + '-' + name;
+const state = (name) => __dirname + '/' + container.split('-')[2] + (container.endsWith('-proxy') ? '-proxy-' : '-') + name;
+const removed = __dirname + '/removed-' + container;
 if (command === 'create') fs.writeFileSync(state('created.json'), JSON.stringify({ args, env: process.env }));
 if (command === 'inspect') console.log(JSON.stringify({ Status: 'exited', ExitCode: Number(fs.readFileSync(state('exit-code'))), Error: '' }));
+if (command === 'rm') fs.writeFileSync(removed, '');
 if (command === 'rm' && fs.existsSync(state('pid'))) {
   process.kill(Number(fs.readFileSync(state('pid'), 'utf8')), 'SIGKILL');
   fs.rmSync(state('pid'));
 }
-if (command === 'start') {
+if (command === 'start' && args[0] === '--attach') {
   fs.writeFileSync(state('pid'), String(process.pid));
+  if (fs.existsSync(removed)) process.exit();
   process.on('exit', (code) => {
     fs.rmSync(state('pid'));
     fs.writeFileSync(state('exit-code'), String(code));
@@ -61,7 +66,6 @@ if (command === 'start') {
 `;
 
 const working = `
-  process.stdout.write('key=' + env.LLM_API_KEY + '\\n');
   const repo = mounts['/work/repo'];
   fs.writeFileSync(repo + '/added.txt', 'added');
   const git = (...rest) => execFileSync('git', ['-C', repo, ...rest], {
@@ -101,16 +105,16 @@ beforeEach(async () => {
   backlog.issues = [target];
   const project = {
     key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none', projectSearch: true,
-    allowedHosts: [],
+    allowedHosts: ['example.com'],
   };
   config = {
     backlog: { host: 'example.backlog.jp' }, dataDir, pollSeconds: 60,
-    limits: { workMinutes: 1, verifyMinutes: 1, usd: 5, memoryGb: 6 }, projects: [project],
+    limits: { workMinutes: 1, verifyMinutes: 1, usd: 5, memoryGb: 6 }, projects: [project, { ...project, key: 'OTHER', allowedHosts: ['other.example.com'] }],
   };
   steps = createSteps({
     client: new BacklogClient({ baseUrl: backlog.url, apiKey: FakeBacklog.API_KEY }),
     git: new Git(), config, ai: AI, llmApiKey: KEY, label: 'test-label',
-    images: new Map([['PROJ', 'proj-image'], ['OTHER', 'other-image']]),
+    images: new Map([['PROJ', 'proj-image'], ['OTHER', 'other-image']]), proxyImage: 'base-image',
   });
   request = issueRequest({ issue: target, comments: [comment({ content: '頼みます' })], project });
 });
@@ -125,6 +129,14 @@ async function prepare() {
   const workspace = steps.createWorkspace(request);
   return { workspace, origin: await steps.prepare(request, workspace) };
 }
+
+type Created = { args: string[]; env: Record<string, string> };
+const createdFor = async (name: string): Promise<Created> => JSON.parse(await readFile(join(binDir, `${name}-created.json`), 'utf8'));
+const passedTo = ({ args, env }: Created) => Object.fromEntries(
+  args.flatMap((each, index) => (args[index - 1] === '--env' && !each.includes('=') ? [[each, env[each]]] : [])));
+const networkOf = ({ args }: Created) => args[args.indexOf('--network') + 1];
+const dockerCalls = async (): Promise<string[][]> =>
+  (await readFile(join(binDir, 'calls'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map((line) => JSON.parse(line));
 
 async function readLog(): Promise<string> {
   const names = await readdir(join(dataDir, 'logs'));
@@ -143,24 +155,24 @@ test('準備から後片付けまでを、部品をつないで進める', async
 
   const run = await steps.runAgent(request, workspace);
   assert.deepEqual(run, { accepted: { tool: 'submit', arguments: submitted }, exitCode: undefined, timedOut: false, cancelled: false });
-  const { args, env } = JSON.parse(await readFile(join(binDir, 'work-created.json'), 'utf8')) as {
-    args: string[]; env: Record<string, string>;
-  };
+  const work = await createdFor('work');
+  const { args } = work;
   assert.equal(args.at(-1), 'run-agent');
   assert.ok(args.includes('proj-image'));
   assert.match(args[args.indexOf('--name') + 1] ?? '', /^backlog-agent-work-[0-9a-f-]{36}$/);
   assert.equal(args[args.indexOf('--label') + 1], 'test-label');
-  assert.equal(args[args.indexOf('--network') + 1], 'bridge');
+  assert.equal(networkOf(work), `${args[args.indexOf('--name') + 1]}-proxy`);
   assert.deepEqual(args.flatMap((each, index) => (args[index - 1] === '--mount' ? [each] : [])), [
     `type=bind,source=${workspace.repo},target=/work/repo`,
     `type=bind,source=${workspace.materials},target=/work/materials,readonly`,
     `type=bind,source=${workspace.requests},target=/work/requests`,
     `type=bind,source=${workspace.responses},target=/work/responses,readonly`,
   ]);
-  const passed = args.flatMap((each, index) => (args[index - 1] === '--env' ? [each] : []));
-  assert.equal(passed.shift(), `TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
-  assert.deepEqual(Object.fromEntries(passed.map((name) => [name, env[name]])), {
-    LLM_API_KEY: KEY, LLM_BUDGET_USD: '5', PROJECT_SEARCH: 'true',
+  assert.ok(args.includes(`TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone}`));
+  const { HTTPS_PROXY, HTTP_PROXY, https_proxy, http_proxy, NO_PROXY, no_proxy, NODE_USE_ENV_PROXY, ...passed } = passedTo(work);
+  assert.equal(HTTPS_PROXY, 'http://proxy:3128');
+  assert.deepEqual(passed, {
+    LLM_BASE_URL: 'http://proxy:3129', LLM_BUDGET_USD: '5', PROJECT_SEARCH: 'true',
     GIT_AUTHOR_NAME: AI.name, GIT_AUTHOR_EMAIL: AI.mailAddress,
     GIT_COMMITTER_NAME: AI.name, GIT_COMMITTER_EMAIL: AI.mailAddress,
   });
@@ -194,8 +206,34 @@ test('準備から後片付けまでを、部品をつないで進める', async
 
   const log = await readLog();
   assert.doesNotMatch(log, new RegExp(KEY));
-  assert.match(log, /^key=\*\*\*\n/);
   assert.match(log, /Z 結果: PR を作成しました。\n/);
+});
+
+test('作業のプロキシには、依頼のプロジェクトの通信先と API キーを渡し、取り出しのコンテナはどこにもつながない', async () => {
+  const { workspace } = await prepare();
+  await steps.runAgent(request, workspace);
+  const proxy = await createdFor('work-proxy');
+  assert.deepEqual(proxy.args.slice(-2), ['base-image', 'run-proxy']);
+  assert.deepEqual(passedTo(proxy), { ALLOWED_HOSTS: 'registry.npmjs.org example.com', LLM_API_KEY: KEY });
+  assert.equal(networkOf(await createdFor('bundle')), 'none');
+  assert.ok((await dockerCalls()).every((args) => !args.join(' ').includes(KEY)));
+});
+
+test('検証のプロキシには、作業と同じ通信先を渡し、API キーは渡さない', async () => {
+  request.project = { ...request.project, verify: 'npm test' };
+  await useDocker('process.exit(0);');
+  assert.deepEqual(await steps.verify(request, steps.createWorkspace(request), 'commit'), { kind: 'passed' });
+  const proxy = await createdFor('verify-proxy');
+  assert.deepEqual(proxy.args.slice(-2), ['base-image', 'run-proxy']);
+  assert.deepEqual(passedTo(proxy), { ALLOWED_HOSTS: 'registry.npmjs.org example.com' });
+  const verification = await createdFor('verify');
+  assert.match(networkOf(verification)!, /^backlog-agent-verify-.*-proxy$/);
+  assert.ok(!('LLM_BASE_URL' in passedTo(verification)));
+});
+
+test('検証しないプロジェクトでは、検証のためのネットワークもプロキシも作らない', async () => {
+  assert.deepEqual(await steps.verify(request, steps.createWorkspace(request), 'commit'), { kind: 'skipped' });
+  assert.deepEqual(await dockerCalls(), []);
 });
 
 test('開いている PR があれば、作らずに件名と説明を置き換え、その URL を返す', async () => {

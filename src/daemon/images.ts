@@ -61,7 +61,7 @@ async function assertEnvFileStaysOut(contexts: Map<string, string>, directory: s
 
 export async function prepareImages(
   { directory, config }: Pick<Settings, 'directory' | 'config'>,
-): Promise<Map<string, string>> {
+): Promise<{ base: string; projects: Map<string, string> }> {
   const dockerfiles = new Map<string, string>();
   for (const { key, dockerfile } of config.projects) {
     if (dockerfile) dockerfiles.set(key, resolve(directory, dockerfile));
@@ -71,16 +71,16 @@ export async function prepareImages(
   const base = await prepareBaseImage();
   await docker(['tag', baseImage, `${BASE_REPOSITORY}:latest`]);
 
-  const images = new Map<string, string>();
+  const projects = new Map<string, string>();
   for (const { key } of config.projects) {
     const dockerfile = dockerfiles.get(key);
     if (!dockerfile) {
-      images.set(key, base);
+      projects.set(key, base);
       continue;
     }
     const tag = `${PROJECT_REPOSITORY}:${key}`;
     await build({ tag, dockerfile, context: dirname(dockerfile) });
-    images.set(key, await builtImageId(tag));
+    projects.set(key, await builtImageId(tag));
   }
-  return images;
+  return { base, projects };
 }

@@ -46,7 +46,16 @@ if (args[0] === 'ps') {
   process.stdout.write('leftover-id\\n');
 }
 if (args[0] === 'image') process.stdout.write('image-id\\n');
-if (args[0] === 'start') {
+if (args[0] === 'network' && args[1] === 'ls') process.stdout.write('leftover-network\\n');
+if (args[0] === 'network' && args[1] === 'rm' && fs.existsSync(__dirname + '/fail-network-rm')) {
+  console.error('network is in use');
+  process.exit(1);
+}
+if (args[0] === 'exec' && fs.existsSync(__dirname + '/slow-exec')) {
+  fs.writeFileSync(__dirname + '/exec-pid', String(process.pid));
+  setInterval(() => {}, 1000);
+}
+if (args[0] === 'start' && args[1] === '--attach') {
   fs.writeFileSync(__dirname + '/pid', String(process.pid));
   setInterval(() => {}, 1000);
 }
@@ -222,6 +231,8 @@ test('担当者を外せなければ、片付けを済ませたうえで、繰�
     { args: versionCall, work: ['old'] },
     { args: ['ps', '--all', '--quiet', '--filter', `label=backlog-agent-runner=${AI.id}`], work: ['old'] },
     { args: ['rm', '--force', 'leftover-id'], work: ['old'] },
+    { args: ['network', 'ls', '--quiet', '--filter', `label=backlog-agent-runner=${AI.id}`], work: ['old'] },
+    { args: ['network', 'rm', 'leftover-network'], work: ['old'] },
     { args: ['image', 'ls', '--quiet', '--no-trunc', baseImage], work: [] },
     { args: ['tag', baseImage, 'backlog-agent-runner-base:latest'], work: [] },
   ]);
@@ -303,6 +314,38 @@ for (const signal of signals) {
     }
   });
 }
+
+test('残ったネットワークを消せなければ、理由を出して起動を続ける', async () => {
+  await writeFile(join(binDir, 'fail-network-rm'), '');
+  const { daemon, output, closed } = spawnDaemon();
+  try {
+    await until(() => exists(join(dataDir, 'ready.json')));
+    daemon.kill('SIGTERM');
+    await closed;
+    assert.match(await output, /残ったネットワークを消せませんでした: .*network is in use/);
+  } finally {
+    daemon.kill('SIGKILL');
+  }
+});
+
+test('プロキシを待っているあいだに SIGTERM を受けたら、作業のコンテナを作らずに、途中で止まったことを報告して終わる', async () => {
+  await writeFile(join(binDir, 'slow-exec'), '');
+  backlog.issues = [issue({ createdUser: requester })];
+  const { daemon, closed, output } = spawnDaemon();
+  try {
+    await until(() => exists(join(binDir, 'exec-pid')));
+    const before = (await dockerCalls()).length;
+    daemon.kill('SIGTERM');
+    assert.deepEqual(await closed, [0, null], await output);
+    assert.deepEqual((await callsAfter(before)).slice(0, removalCalls.length), removalCalls);
+    assert.ok(!(await dockerCalls()).some(({ args }) => args.at(-1) === 'run-agent'));
+    await assertInterruptionReported();
+  } finally {
+    daemon.kill('SIGKILL');
+    await killFakeContainer();
+    if (await exists(join(binDir, 'exec-pid'))) killIfRunning(Number(await readFile(join(binDir, 'exec-pid'), 'utf8')));
+  }
+});
 
 test('片付けの途中で、プロセスグループにもう一度 SIGINT が届いても、コンテナを消してから終わる', async () => {
   const { daemon, closed, output, stop } = await startWorkingDaemon();
@@ -429,7 +472,7 @@ test('設定したブランチがなければ、残ったコンテナを片付�
   const text = await readFile(configPath, 'utf8');
   await writeFile(configPath, text.replace('targetBranch: main', 'targetBranch: none'));
   await assert.rejects(run(), /website に none ブランチがありません/);
-  assert.deepEqual(await dockerSubcommands(), ['version', 'ps', 'rm']);
+  assert.deepEqual(await dockerSubcommands(), ['version', 'ps', 'rm', 'network', 'network']);
 });
 
 test('ブランチの設定に誤りがあっても、残ったコンテナを片付け、途中で止まった課題を報告してから起動をやめる', async () => {
@@ -440,7 +483,7 @@ test('ブランチの設定に誤りがあっても、残ったコンテナを�
   await writeCurrentIssue(root, target.issueKey);
   mock.method(console, 'error', () => {});
   await assert.rejects(run(), /website に none ブランチがありません/);
-  assert.deepEqual(await dockerSubcommands(), ['version', 'ps', 'rm']);
+  assert.deepEqual(await dockerSubcommands(), ['version', 'ps', 'rm', 'network', 'network']);
   assert.deepEqual(backlog.updates.map(({ comment }) => comment), [INTERRUPTED_COMMENT]);
   assert.equal(target.assignee?.id, requester.id);
 });

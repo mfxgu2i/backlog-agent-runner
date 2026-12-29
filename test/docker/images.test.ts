@@ -18,7 +18,7 @@ test('FROM backlog-agent-runner-base と書いた Dockerfile が、いまの版�
   await writeFile(join(directory, 'site', 'Dockerfile'), 'FROM backlog-agent-runner-base\nRUN echo ok > /tmp/added\n');
   await buildBaseImage();
 
-  const images = await prepareImages({
+  const { projects } = await prepareImages({
     directory,
     config: {
       backlog: { host: 'example.backlog.jp' }, dataDir: join(directory, 'data'), pollSeconds: 60,
@@ -28,7 +28,7 @@ test('FROM backlog-agent-runner-base と書いた Dockerfile が、いまの版�
   });
 
   const base = await layersOf(baseImage);
-  const built = await layersOf(images.get('IMAGES_TEST')!);
+  const built = await layersOf(projects.get('IMAGES_TEST')!);
   assert.deepEqual(built.slice(0, base.length), base);
   assert.equal(built.length, base.length + 1);
 });

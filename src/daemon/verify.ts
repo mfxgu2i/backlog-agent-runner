@@ -1,6 +1,6 @@
 import { NO_VERIFICATION } from './config.ts';
-import { runContainer, type ContainerOptions } from './container.ts';
 import { tailOf } from './output-text.ts';
+import { runContainerBehindProxy, type ProxiedContainerOptions } from './proxy.ts';
 
 const SCRIPT = `git clone --quiet --no-checkout /src/repo.git /tmp/verify \
 && cd /tmp/verify && git checkout --quiet "$VERIFY_COMMIT" && sh -c "$VERIFY_COMMAND"`;
@@ -12,14 +12,13 @@ export type Verification =
 
 export async function verify({ command, bareDirectory, commit, ...container }: {
   command: string; bareDirectory: string; commit: string;
-} & Pick<ContainerOptions, 'name' | 'label' | 'image' | 'memoryGb' | 'timeoutMs' | 'log'>): Promise<Verification> {
+} & Pick<ProxiedContainerOptions, 'name' | 'label' | 'image' | 'memoryGb' | 'timeoutMs' | 'log' | 'proxy'>): Promise<Verification> {
   if (command === NO_VERIFICATION) return { kind: 'skipped' };
-  const { exitCode, timedOut, outputTail } = await runContainer({
+  const { exitCode, timedOut, outputTail } = await runContainerBehindProxy({
     ...container,
     command: ['sh', '-c', SCRIPT],
     mounts: [{ source: bareDirectory, target: '/src/repo.git', readOnly: true }],
     env: { VERIFY_COMMIT: commit, VERIFY_COMMAND: command },
-    network: 'bridge',
   });
   if (exitCode === 0) return { kind: 'passed' };
   return { kind: 'failed', command, timedOut, outputTail: tailOf(outputTail) };

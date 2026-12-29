@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { RequestLog } from '../../src/daemon/request-log.ts';
+import { baseImage, buildBaseImage } from '../../src/daemon/images.ts';
 import { verify } from '../../src/daemon/verify.ts';
 import { buildTestImage, containerExists, testImage } from '../support/docker.ts';
 import { commitFile, git } from '../support/git.ts';
@@ -15,7 +16,7 @@ describe('検証', { concurrency: true, timeout: 120_000 }, () => {
   let commit: string;
 
   before(async () => {
-    await buildTestImage();
+    await Promise.all([buildTestImage(), buildBaseImage()]);
     root = await mkdtemp(join(tmpdir(), 'verify-test-'));
     const seed = join(root, 'seed');
     bareDirectory = join(root, 'bare.git');
@@ -31,7 +32,7 @@ describe('検証', { concurrency: true, timeout: 120_000 }, () => {
     const path = join(root, `${name}.log`);
     const result = await verify({
       command, image: testImage, bareDirectory, commit, name, label: name, memoryGb: 1, timeoutMs: 60_000,
-      log: new RequestLog(path, 'sk-test-0123456789'), ...overrides,
+      log: new RequestLog(path, 'sk-test-0123456789'), proxy: { image: baseImage, allowedHosts: [] }, ...overrides,
     });
     assert.equal(await containerExists(name), false);
     return { ...result, logged: await readFile(path, 'utf8').catch(() => '') };
@@ -51,7 +52,7 @@ describe('検証', { concurrency: true, timeout: 120_000 }, () => {
 
   test('長い出力はログにすべて書き、末尾だけを返す', async () => {
     const result = await verifyWith('seq 1 200000; exit 1');
-    assert.ok(result.logged.startsWith('1\n2\n'));
+    assert.match(result.logged, /^1\n2\n/m);
     assert.match(result.kind === 'failed' ? result.outputTail : '', /^199961\n[\s\S]*\n200000$/);
   });
 
@@ -65,8 +66,11 @@ describe('検証', { concurrency: true, timeout: 120_000 }, () => {
     assert.equal((await verifyWith('touch /src/repo.git/x')).kind, 'failed');
   });
 
-  test('検証のコンテナからは、外につながる', async () => {
-    assert.equal((await verifyWith('grep -q ^eth0 /proc/net/route')).kind, 'passed');
+  test('検証コマンドから、npm の取得元には接続でき、LLM の API の中継には接続できない', async () => {
+    const reach = (url: string) => `node -e "fetch('${url}').then(({ status }) => console.log(status), ({ cause }) => console.log(cause.code))"`;
+    const { logged } = await verifyWith(`${reach('https://registry.npmjs.org/-/ping')}; ${reach('http://proxy:3129/')}`);
+    assert.match(logged, /^200$/m);
+    assert.match(logged, /^ECONNREFUSED$/m);
   });
 
   test('コミットを展開できなければ、検証コマンドを動かさず、Git の出力を付けて不合格にする', async () => {

@@ -34,14 +34,14 @@ function main() {
       '-p', '/work/materials にある課題の依頼に取り組んでください。',
       '--append-system-prompt', rules,
       '--mcp-config', '/opt/agent/mcp.json',
-      '--settings', '{"enableAllProjectMcpServers":true,"attribution":{"commit":"","pr":""}}',
+      '--settings', '{"enableAllProjectMcpServers":true,"skipWebFetchPreflight":true,"attribution":{"commit":"","pr":""}}',
       '--max-budget-usd', process.env.LLM_BUDGET_USD!,
       '--output-format', 'stream-json', '--verbose',
       '--no-session-persistence', '--dangerously-skip-permissions',
     ],
     {
       cwd: repo,
-      env: { ...process.env, ANTHROPIC_API_KEY: process.env.LLM_API_KEY },
+      env: { ...process.env, ANTHROPIC_BASE_URL: process.env.LLM_BASE_URL, ANTHROPIC_API_KEY: 'sent-by-proxy' },
       stdio: ['ignore', 'pipe', 'inherit'],
     },
   );

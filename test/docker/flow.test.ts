@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { hash } from 'node:crypto';
 import { before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import { buildBaseImage } from '../../src/daemon/images.ts';
@@ -38,24 +37,21 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
       { base, branch: posts[0]!.body.branch, assigneeId, issueId },
       { base: 'staging', branch, assigneeId: String(requester.id), issueId: String(target.id) },
     );
-    assert.equal(summary, '件名 ***');
-    assert.match(description!, /^説明 \*\*\*\n/);
+    assert.equal(summary, '件名');
+    assert.match(description!, /^説明\n/);
     const url = `${scenario.backlog.url}/git/PROJ/website/pullRequests/${scenario.backlog.pullRequests[0]!.number}`;
-    assert.ok(reported === `PR を作成しました。\n${url}\n\n作業しました。***\n\n## 確認してほしいこと\n- 確認 ***`, reported);
+    assert.ok(reported === `PR を作成しました。\n${url}\n\n作業しました。\n\n## 確認してほしいこと\n- 確認`, reported);
 
     const show = (...args: string[]) => git(scenario.remote, ...args);
     const seen = JSON.parse(await show('show', `${branch}:seen.json`));
     assert.deepEqual(seen.attachments, [{ name: '1-hours.txt', content: '9時から18時' }]);
-    assert.equal(seen.llmKeyHash, hash('sha256', LLM_KEY));
     assert.equal(seen.utcOffsetMinutes, new Date().getTimezoneOffset());
-    assert.ok(!('BACKLOG_AGENT_RUNNER_BACKLOG_API_KEY' in seen.env));
-    assert.ok(!Object.values(seen.env).includes(FakeBacklog.API_KEY));
+    const values = Object.values(seen.env).join('\n');
+    for (const key of [LLM_KEY, FakeBacklog.API_KEY]) assert.ok(!values.includes(key));
     const ai = `${scenario.ai.name} <${scenario.ai.mailAddress}>`;
     assert.equal(await show('log', '-1', '--format=%an <%ae>, %cn <%ce>', branch), `${ai}, ${ai}`);
 
-    const logs = await scenario.logs();
-    assert.match(logs, new RegExp(`^verified-${await show('rev-parse', branch)}$`, 'm'));
-    assert.equal(logs.match(/^キーは \*\*\*$/gm)?.length, 2, logs);
+    assert.match(await scenario.logs(), new RegExp(`^verified-${await show('rev-parse', branch)}$`, 'm'));
   });
 
   test('開いている PR がある課題で再び submit すると、PR を増やさずにブランチを進める', async (t) => {
@@ -108,14 +104,28 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
     assert.equal(scenario.reports()[1]!.assigneeId, String(requester.id));
   });
 
-  test('LLM の API キーを含むコミットがあれば、あとで消していても push せず、値を出さずに報告する', async (t) => {
+  test('既定では npm の取得元にだけ接続でき、許可と拒否がログに残る', async (t) => {
     const scenario = await setUp(t);
 
-    const reported = await runOnce(scenario, scenario.assignedIssue('commitKey'));
+    const reported = await runOnce(scenario, scenario.assignedIssue('useNetwork'));
 
-    assert.match(reported, /^作業を完了できませんでした。\nコミットに LLM の API キーが含まれていたため、変更を反映しませんでした。\n/);
-    assert.match(await scenario.logs(), /取り込みで失敗しました\nコミットに LLM の API キーが含まれていた/);
-    await assertNoPullRequest(scenario);
+    assert.match(reported, /^https:\/\/registry\.npmjs\.org\/-\/ping 200$/m);
+    assert.match(reported, /^https:\/\/example\.com \D/m);
+    const logs = await scenario.logs();
+    assert.match(logs, /Z 通信 許可 registry\.npmjs\.org:443$/m);
+    assert.match(logs, /Z 通信 拒否 example\.com:443$/m);
+  });
+
+  test('allowedHosts に加えた通信先には、作業からも検証からも接続できる', async (t) => {
+    const scenario = await setUp(t, {
+      allowedHosts: ['example.com'],
+      verify: `node -e "fetch('https://example.com').then(({ status }) => console.log('検証から', status))"`,
+    });
+
+    const reported = await runOnce(scenario, scenario.assignedIssue('useNetwork'));
+
+    assert.match(reported, /^PR を作成しました。\n[^]*^https:\/\/example\.com 200$/m);
+    assert.match(await scenario.logs(), /^検証から 200$/m);
   });
 
   test('着手を伝えずに ask すると、課題を処理中にせず、ブランチも PR も作らずに、質問を報告する', async (t) => {

@@ -56,7 +56,8 @@ test('ベースイメージは、いまの版がなければビルドし、次�
     'build', '--tag', baseImage,
     '--file', join(repositoryRoot, 'images/base/Dockerfile'), repositoryRoot,
   ]]);
-  assert.deepEqual([...first], [['PROJ', `id-of-${baseImage}`]]);
+  assert.equal(first.base, `id-of-${baseImage}`);
+  assert.deepEqual([...first.projects], [['PROJ', `id-of-${baseImage}`]]);
   assert.deepEqual(second, first);
 });
 
@@ -72,13 +73,14 @@ test('プロジェクトのイメージをビルドする前に、FROM に書く
 
 test('dockerfile の相対パスは設定のディレクトリから数え、Dockerfile のあるディレクトリだけをビルドに渡す', async () => {
   const other = { ...project, key: 'OTHER' };
-  const images = await prepareImages({ directory, config: configWith({ ...project, dockerfile: 'site/Dockerfile' }, other) });
+  const { base, projects } = await prepareImages({ directory, config: configWith({ ...project, dockerfile: 'site/Dockerfile' }, other) });
 
   assert.deepEqual((await builds()).at(-1), [
     'build', '--tag', 'backlog-agent-runner-project:PROJ',
     '--file', join(directory, 'site/Dockerfile'), join(directory, 'site'),
   ]);
-  assert.deepEqual([...images], [
+  assert.equal(base, `id-of-${baseImage}`);
+  assert.deepEqual([...projects], [
     ['PROJ', 'id-of-backlog-agent-runner-project:PROJ'], ['OTHER', `id-of-${baseImage}`],
   ]);
 });
@@ -109,8 +111,8 @@ test('.env がリンクなら、リンク先が入る場所の Dockerfile も断
 
 test('.env がなければ、設定のディレクトリの Dockerfile も使える', async () => {
   await removeTree(join(directory, '.env'));
-  const images = await prepareImages({ directory, config: withDockerfile('Dockerfile') });
-  assert.equal(images.get('PROJ'), 'id-of-backlog-agent-runner-project:PROJ');
+  const { projects } = await prepareImages({ directory, config: withDockerfile('Dockerfile') });
+  assert.equal(projects.get('PROJ'), 'id-of-backlog-agent-runner-project:PROJ');
 });
 
 test('ビルドに失敗したら、どのイメージかを示して失敗する', async () => {

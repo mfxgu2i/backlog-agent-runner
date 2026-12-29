@@ -43,7 +43,7 @@ async function runAgentWithFakeClaude({ files, output = [success], installed = t
     const env = {
       PATH: bin,
       AGENT_WORK_DIR: root,
-      LLM_API_KEY: 'test-key',
+      LLM_BASE_URL: 'http://proxy:3129',
       LLM_BUDGET_USD: '5',
       ...(projectSearch && { PROJECT_SEARCH: projectSearch }),
       FAKE_CLAUDE_RECORD: record,
@@ -73,13 +73,13 @@ test('最後の結果から終了コードを決める', () => {
   assert.equal(exitCodeFor(undefined), 1);
 });
 
-test('上限と API キーを Claude Code に渡し、出力をそのまま流す', async () => {
+test('上限と LLM の接続先を Claude Code に渡し、出力をそのまま流す', async () => {
   const run = await runAgentWithFakeClaude({ files: {} });
   assert.equal(run.exitCode, 0);
   assert.equal(run.args[run.args.indexOf('--max-budget-usd') + 1], '5');
-  assert.equal(run.env.ANTHROPIC_API_KEY, 'test-key');
+  assert.equal(run.env.ANTHROPIC_BASE_URL, 'http://proxy:3129');
+  assert.equal(run.env.ANTHROPIC_API_KEY, 'sent-by-proxy');
   assert.match(run.stdout, /"type":"result"/);
-  assert.doesNotMatch(run.stdout + run.stderr, /test-key/);
 });
 
 test('決めた引数で、リポジトリの中で Claude Code を起動する', async () => {
@@ -88,7 +88,7 @@ test('決めた引数で、リポジトリの中で Claude Code を起動する'
     '-p', '/work/materials にある課題の依頼に取り組んでください。',
     '--append-system-prompt', await readFile(commonRules, 'utf8'),
     '--mcp-config', '/opt/agent/mcp.json',
-    '--settings', '{"enableAllProjectMcpServers":true,"attribution":{"commit":"","pr":""}}',
+    '--settings', '{"enableAllProjectMcpServers":true,"skipWebFetchPreflight":true,"attribution":{"commit":"","pr":""}}',
     '--max-budget-usd', '5',
     '--output-format', 'stream-json', '--verbose',
     '--no-session-persistence', '--dangerously-skip-permissions',
@@ -112,7 +112,6 @@ test('claude を起動できなければ、理由を出して失敗にする', a
   const run = await runAgentWithFakeClaude({ files: {}, installed: false });
   assert.equal(run.exitCode, 1);
   assert.match(run.stderr, /claude を起動できません.*ENOENT/);
-  assert.doesNotMatch(run.stderr, /test-key/);
 });
 
 test('AGENTS.md は Claude Code が自分で読むので、システムプロンプトには共通ルールだけを入れる', async () => {

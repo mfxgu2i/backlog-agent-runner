@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isOpen, isRequested, type BacklogClient, type User } from './backlog.ts';
 import { BUNDLE_FILE, bundleOrFindProblem } from './bundle.ts';
 import type { Config } from './config.ts';
-import { runContainer, type ContainerOptions, type ContainerResult } from './container.ts';
+import type { ContainerResult } from './container.ts';
 import { writeDocumentIndex } from './documents.ts';
 import { messageOf } from './error-message.ts';
 import type { Git } from './git.ts';
@@ -15,6 +15,7 @@ import { writeMaterials } from './materials.ts';
 import { commentFor, lateCommentsNotice, pullRequestDescription, START_COMMENT } from './messages.ts';
 import { stripControlCharacters } from './output-text.ts';
 import type { IssueRequest, Outcome, Steps, Workspace } from './process-issue.ts';
+import { runContainerBehindProxy, type ProxiedContainerOptions, type ProxySettings } from './proxy.ts';
 import { writePullRequests } from './pull-requests.ts';
 import { removeTree } from './remove-tree.ts';
 import { RequestLog, timestamp } from './request-log.ts';
@@ -26,11 +27,11 @@ const MINUTE_MS = 60_000;
 const KINDS_WITH_LATE_COMMENTS: Outcome['kind'][] = ['pullRequest', 'noChange'];
 
 async function runUntilAccepted(
-  inbox: RequestInbox, options: ContainerOptions,
+  inbox: RequestInbox, options: ProxiedContainerOptions,
   watch: { isCancelled(): boolean; check(): Promise<void>; intervalMs: number },
 ): Promise<ContainerResult> {
   const stop = new AbortController();
-  const running = runContainer(options, stop.signal);
+  const running = runContainerBehindProxy(options, stop.signal);
   let nextCheck = Date.now() + watch.intervalMs;
   try {
     let hasEnded = false;
@@ -48,8 +49,8 @@ async function runUntilAccepted(
   return running;
 }
 
-export function createSteps({ client, git, config, images, ai, llmApiKey, label }: {
-  client: BacklogClient; git: Git; config: Config; images: Map<string, string>;
+export function createSteps({ client, git, config, images, proxyImage, ai, llmApiKey, label }: {
+  client: BacklogClient; git: Git; config: Config; images: Map<string, string>; proxyImage: string;
   ai: User & { mailAddress: string }; llmApiKey: string; label: string;
 }): Steps {
   const clean = (text: string) => hideSecret(stripControlCharacters(text), llmApiKey);
@@ -59,6 +60,8 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
       name: `backlog-agent-${purpose}-${randomUUID()}`, label, image: images.get(project.key)!,
       memoryGb: config.limits.memoryGb, log,
     });
+
+  const proxyFor = ({ project }: IssueRequest): ProxySettings => ({ image: proxyImage, allowedHosts: project.allowedHosts });
 
   const isCancelled = async ({ issue }: IssueRequest) => !isRequested(await client.getIssue(issue.issueKey), ai);
 
@@ -131,7 +134,6 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
           { source: workspace.responses, target: '/work/responses', readOnly: true },
         ],
         env: {
-          LLM_API_KEY: llmApiKey,
           LLM_BUDGET_USD: String(config.limits.usd),
           PROJECT_SEARCH: String(request.project.projectSearch),
           GIT_AUTHOR_NAME: ai.name,
@@ -139,7 +141,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
           GIT_COMMITTER_NAME: ai.name,
           GIT_COMMITTER_EMAIL: ai.mailAddress,
         },
-        network: 'bridge',
+        proxy: { ...proxyFor(request), llmApiKey },
         timeoutMs: config.limits.workMinutes * MINUTE_MS,
       }, {
         intervalMs: config.pollSeconds * 1000,
@@ -177,6 +179,7 @@ export function createSteps({ client, git, config, images, ai, llmApiKey, label 
         command: request.project.verify,
         bareDirectory: workspace.bare,
         commit,
+        proxy: proxyFor(request),
         timeoutMs: config.limits.verifyMinutes * MINUTE_MS,
       });
     },
