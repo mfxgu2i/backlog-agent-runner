@@ -4,7 +4,7 @@
 - [依頼は常駐プロセスが Backlog をポーリングして取りに行く](0002-poll-backlog-for-requests.md) — 依頼の受け付け方・Backlog を見に行く間隔・Backlog API の呼び方を変える前に読む
 - [サンドボックスには、Docker コンテナを使う](0003-use-docker-container-as-sandbox.md) — エージェントを隔離する方法や、コンテナに与える権限とフォルダを変える前に読む
 - [依頼をまたいで環境も記憶も持ち越さず、経緯は Backlog にだけ残す](0004-nothing-carried-over-between-requests.md) — サンドボックスや作業ディレクトリ、会話の履歴やメモなど、依頼をまたいで何かを残す前に読む
-- [コンテナには Backlog の認証情報を渡さない](0005-no-backlog-credentials-in-container.md) — コンテナに渡す値・Backlog の読み書きの担当・Backlog Git の取得と push の担当を変える前に読む
+- [コンテナには、Backlog の認証情報も LLM の API キーも渡さない](0005-no-backlog-credentials-in-container.md) — コンテナに渡す値・Backlog の読み書きの担当・Backlog Git の取得と push の担当を変える前に読む
 - [コンテナからの通信はプロキシで制限し、通信先をプロジェクトごとに設定できるようにする](0006-restrict-traffic-via-proxy.md) — コンテナからの通信先や、通信を制限する方法を変える前に読む
 - [ハーネスはイメージで決め、ハーネスごとの違いはイメージの中で吸収する](0007-harness-chosen-by-image-via-run-agent.md) — ハーネスの追加や差し替え、コンテナの起動の仕方、イメージに求めることを変える前に読む
 - [共通ルールは、ハーネスのシステムプロンプトに入れて渡す](0008-common-rules-in-system-prompt.md) — エージェントへの指示の渡し方や、共通ルールの置き場所を変える前に読む
