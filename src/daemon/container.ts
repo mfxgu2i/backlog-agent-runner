@@ -5,6 +5,7 @@ import { messageOf } from './error-message.ts';
 import type { RequestLog } from './request-log.ts';
 
 const MAX_PROCESSES = 4096;
+const MINIMUM_DOCKER_VERSION = 28;
 const BEING_REMOVED = /^(.*removal of container \S+ is already in progress\n?)+$/;
 
 export class ContainerNotRemovedError extends Error {}
@@ -76,7 +77,10 @@ export async function runContainer(options: ContainerOptions, stopSignal?: Abort
 }
 
 export async function checkDocker(): Promise<void> {
-  await docker(['version']);
+  const version = await docker(['version', '--format', '{{.Server.Version}}']);
+  if (!(Number.parseInt(version, 10) >= MINIMUM_DOCKER_VERSION)) {
+    throw new Error(`Docker ${MINIMUM_DOCKER_VERSION}.0 以降が必要です（現在は ${version}）`);
+  }
 }
 
 const listArguments = (label: string) => ['ps', '--all', '--quiet', '--filter', `label=${label}`];

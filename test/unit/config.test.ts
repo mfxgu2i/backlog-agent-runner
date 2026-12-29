@@ -5,6 +5,9 @@ import { NO_VERIFICATION, parseConfig } from '../../src/daemon/config.ts';
 
 const example = readFileSync('config.example.yaml', 'utf8');
 const without = (line: RegExp) => example.replace(line, '');
+const allowedHostsLines = /^ +allowedHosts:\n(?: +- .*\n)+/m;
+const withHosts = (...hosts: string[]) =>
+  without(allowedHostsLines).replace(/^( +)verify:/m, `$1allowedHosts: ${JSON.stringify(hosts)}\n$1verify:`);
 
 test('設定の例を読める', () => {
   const config = parseConfig(example);
@@ -65,3 +68,23 @@ test('projectSearch に false を書ける', () => {
   const config = parseConfig(example.replace('projectSearch: true', 'projectSearch: false'));
   assert.equal(config.projects[0]?.projectSearch, false);
 });
+
+test('allowedHosts は省けて、省くと空になる', () => {
+  assert.deepEqual(parseConfig(example).projects[0]?.allowedHosts, ['repo.packagist.org']);
+  assert.deepEqual(parseConfig(without(allowedHostsLines)).projects[0]?.allowedHosts, []);
+});
+
+test('allowedHosts にホスト名を書ける', () => {
+  const hosts = ['repo.packagist.org', 'xn--eckwd4c7c.xn--zckzah'];
+  assert.deepEqual(parseConfig(withHosts(...hosts)).projects[0]?.allowedHosts, hosts);
+});
+
+for (const host of [
+  'https://example.com', 'example.com/', 'example.com:8443', '.example.com', '*.example.com', 'example.com.',
+  '192.0.2.1', '[2001:db8::1]', '2001:db8::1', '0x7f.1', 'localhost', 'a b.example.com', '',
+]) {
+  test(`allowedHosts に「${host}」は書けない`, () => {
+    assert.throws(() => parseConfig(withHosts(host)), (error: Error) =>
+      /allowedHosts/.test(error.message) && /ホスト名だけを書いてください/.test(error.message));
+  });
+}

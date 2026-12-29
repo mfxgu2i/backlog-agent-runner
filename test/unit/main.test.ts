@@ -40,6 +40,7 @@ const args = process.argv.slice(2);
 const work = ${JSON.stringify(join(dataDir, 'work'))};
 const entries = fs.existsSync(work) ? fs.readdirSync(work) : [];
 fs.appendFileSync(__dirname + '/calls', JSON.stringify({ args, work: entries }) + '\\n');
+if (args[0] === 'version') process.stdout.write('28.0.0\\n');
 if (args[0] === 'ps') {
   if (fs.existsSync(__dirname + '/slow-ps')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
   process.stdout.write('leftover-id\\n');
@@ -69,6 +70,7 @@ async function dockerCalls(): Promise<{ args: string[]; work: string[] }[]> {
 }
 
 const dockerSubcommands = async () => (await dockerCalls()).map((call) => call.args[0]);
+const versionCall = ['version', '--format', '{{.Server.Version}}'];
 const exists = (path: string) => access(path).then(() => true, () => false);
 const run = () => start({ directory: root, env, backlogBaseUrl: backlog.url });
 
@@ -177,6 +179,23 @@ test('Docker が使えなければ、起動しない', async () => {
   assert.deepEqual(backlog.requests, []);
 });
 
+for (const version of ['27.5.1', 'dev']) {
+  test(`Docker の版が ${version} なら、必要な版を示して起動しない`, async () => {
+    await command('docker', `#!/bin/sh\necho ${version}\n`);
+    backlog.failNext(401);
+    await assert.rejects(run(), { message: `Docker 28.0 以降が必要です（現在は ${version}）` });
+    assert.deepEqual(backlog.requests, []);
+  });
+}
+
+for (const version of ['28.0.0', '29.1.0-rc.1']) {
+  test(`Docker の版が ${version} なら、先へ進む`, async () => {
+    await command('docker', `#!/bin/sh\necho ${version}\n`);
+    backlog.failNext(401);
+    await assert.rejects(run(), /401/);
+  });
+}
+
 test('Backlog から取得できなければ、片付けずに起動をやめる', async () => {
   await mkdir(join(dataDir, 'work', 'old'), { recursive: true });
   backlog.failNext(401);
@@ -200,7 +219,7 @@ test('担当者を外せなければ、片付けを済ませたうえで、繰�
   assert.equal(backlog.updates.length, 1);
   assert.equal(backlog.updates[0]?.assigneeId, '');
   assert.deepEqual(await dockerCalls(), [
-    { args: ['version'], work: ['old'] },
+    { args: versionCall, work: ['old'] },
     { args: ['ps', '--all', '--quiet', '--filter', `label=backlog-agent-runner=${AI.id}`], work: ['old'] },
     { args: ['rm', '--force', 'leftover-id'], work: ['old'] },
     { args: ['image', 'ls', '--quiet', '--no-trunc', baseImage], work: [] },
@@ -346,6 +365,7 @@ test('起動時の Git が動いているあいだに合図を受けたら、コ
   const seenFile = join(binDir, 'seen');
   await command('ssh', `#!/bin/sh\necho $$ > '${pidFile}.tmp'\nmv '${pidFile}.tmp' '${pidFile}'\nexec sleep 60\n`);
   await command('docker', `#!/bin/sh
+[ "$1" != version ] || echo 28.0.0
 [ "$1" != image ] || echo image-id
 [ "$1" = ps ] && [ -f '${pidFile}' ] || exit 0
 tries=0
@@ -376,6 +396,7 @@ echo stopped > '${seenFile}'
 test('ビルドの途中で合図を受けたら、ビルドを止めて終わる', async () => {
   const pidFile = join(binDir, 'build.pid');
   await command('docker', `#!/bin/sh
+[ "$1" != version ] || echo 28.0.0
 [ "$1" = build ] || exit 0
 echo $$ > '${pidFile}.tmp'
 mv '${pidFile}.tmp' '${pidFile}'
@@ -398,7 +419,7 @@ test('もう1つ動いていれば、コンテナを片付ける前に起動を�
   try {
     const before = (await dockerCalls()).length;
     await assert.rejects(run(), /すでに起動しています/);
-    assert.deepEqual(await callsAfter(before), [['version']]);
+    assert.deepEqual(await callsAfter(before), [versionCall]);
   } finally {
     await stop();
   }
@@ -442,6 +463,7 @@ test('途中で止まったあとに、設定からプロジェクトを消し�
 test('待っているあいだにイメージが消えていたら、課題に触れずに止まる', async () => {
   await command('docker', `#!/bin/sh
 case "$1 $2" in
+  'version --format') echo 28.0.0 ;;
   'image ls') echo image-id ;;
   'image inspect') echo "No such image: $5" >&2; exit 1 ;;
 esac
@@ -457,6 +479,7 @@ esac
 test('報告したあとの後片付けに失敗して止まっても、途中で止まった課題として残さない', async () => {
   await command('docker', `#!/bin/sh
 case "$1" in
+  version) echo 28.0.0 ;;
   image) echo image-id ;;
   inspect) echo '{"Status":"exited","ExitCode":1,"Error":""}' ;;
   rm) echo permission denied >&2; exit 1 ;;

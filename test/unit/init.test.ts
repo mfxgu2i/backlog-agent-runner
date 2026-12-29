@@ -12,7 +12,7 @@ import { init } from '../../src/init/init.ts';
 import { PromptClosedError, type Prompter } from '../../src/init/prompter.ts';
 import { packageRoot } from '../../src/package-root.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
-import { failBuilds, installFakeDocker } from '../support/fake-docker.ts';
+import { failBuilds, installFakeDocker, setDockerVersion } from '../support/fake-docker.ts';
 import { createFakeLogger } from '../support/fake-logger.ts';
 import { AI } from '../support/fixtures.ts';
 import { createRemote, git } from '../support/git.ts';
@@ -92,7 +92,7 @@ test('最後まで答えると、start で読める設定ができ、ディレ�
   assert.deepEqual(settings.config, {
     backlog: { host: 'example.backlog.jp' }, dataDir: join(directory, 'data'), pollSeconds: 60,
     limits: { workMinutes: 60, verifyMinutes: 15, usd: 5, memoryGb: 6 },
-    projects: [{ key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none', projectSearch: true }],
+    projects: [{ key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none', projectSearch: true, allowedHosts: [] }],
   });
   assert.deepEqual([settings.backlogApiKey, settings.llmApiKey], [FakeBacklog.API_KEY, LLM_KEY]);
   assert.equal((await stat(directory)).mode & 0o777, 0o700);
@@ -224,6 +224,20 @@ for (const file of ['config.yaml', '.env']) {
     await writeFile(join(directory, file), 'mine');
     await assert.rejects(run(scripted([])), new RegExp(file.replace('.', '\\.')));
     assert.equal(await readFile(join(directory, file), 'utf8'), 'mine');
+  });
+}
+
+for (const version of ['27.5.1', 'dev']) {
+  test(`Docker の版が ${version} なら、質問をせずに、必要な版を示して終わる`, async () => {
+    await setDockerVersion(binDir, version);
+    await assert.rejects(run(scripted([])), { message: `Docker 28.0 以降が必要です（現在は ${version}）` });
+  });
+}
+
+for (const version of ['28.0.0', '29.1.0-rc.1']) {
+  test(`Docker の版が ${version} なら、最後まで進む`, async () => {
+    await setDockerVersion(binDir, version);
+    await run(scripted(answers));
   });
 }
 

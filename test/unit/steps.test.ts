@@ -101,6 +101,7 @@ beforeEach(async () => {
   backlog.issues = [target];
   const project = {
     key: 'PROJ', repository: 'website', baseBranch: 'main', targetBranch: 'staging', verify: 'none', projectSearch: true,
+    allowedHosts: [],
   };
   config = {
     backlog: { host: 'example.backlog.jp' }, dataDir, pollSeconds: 60,

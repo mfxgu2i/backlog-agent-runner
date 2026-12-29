@@ -6,10 +6,14 @@ export const NO_VERIFICATION = 'none';
 
 const text = z.string().regex(/\S/, '空白以外の文字を含めてください');
 const positive = z.number().positive();
+const hostName = z.string().regex(
+  /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/i,
+  'ホスト名だけを書いてください（IP アドレス、ワイルドカード、URL、ポートは書けません）',
+);
 
 const projectSchema = z.strictObject({
   repository: text, baseBranch: text, targetBranch: text, dockerfile: text.optional(), verify: text,
-  projectSearch: z.boolean().default(true),
+  projectSearch: z.boolean().default(true), allowedHosts: z.array(hostName).default([]),
 });
 const schema = z.strictObject({
   backlog: z.strictObject({ host: text }),
