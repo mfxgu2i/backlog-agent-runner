@@ -1,6 +1,6 @@
-import { execFileSync, spawn } from 'node:child_process';
-import { addAbortListener, once } from 'node:events';
-import { docker, dockerEnvironment, killRunningCommands } from './docker.ts';
+import { execFileSync } from 'node:child_process';
+import { addAbortListener } from 'node:events';
+import { docker, dockerEnvironment, dockerIntoLog, killRunningCommands, linesOf } from './docker.ts';
 import { messageOf } from './error-message.ts';
 import type { RequestLog } from './request-log.ts';
 
@@ -13,13 +13,15 @@ export class ContainerNotRemovedError extends Error {}
 export type ContainerOptions = {
   name: string; label: string; image: string; command: string[];
   mounts: { source: string; target: string; readOnly: boolean }[];
-  env: Record<string, string>; network: 'bridge' | 'none'; memoryGb: number;
+  env: Record<string, string>; network: string; memoryGb: number;
   timeoutMs: number; log: RequestLog;
 };
 export type ContainerResult = { exitCode: number | undefined; timedOut: boolean; outputTail: string };
 
-function createArguments({ name, label, image, command, mounts, env, network, memoryGb }: ContainerOptions): string[] {
-  return [
+export async function createContainer(
+  { name, label, image, command, mounts, env, network, memoryGb }: Omit<ContainerOptions, 'timeoutMs' | 'log'>,
+): Promise<void> {
+  await docker([
     'create', '--init', '--pull', 'never', '--name', name, '--label', label, '--network', network,
     '--user', `${process.getuid!()}:${process.getgid!()}`,
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -30,15 +32,7 @@ function createArguments({ name, label, image, command, mounts, env, network, me
     '--env', `TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
     ...Object.keys(env).flatMap((key) => ['--env', key]),
     image, ...command,
-  ];
-}
-
-async function startAndLog({ name, log }: ContainerOptions): Promise<string> {
-  const client = spawn('docker', ['start', '--attach', name], {
-    env: dockerEnvironment(), stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const [{ tail }] = await Promise.all([log.output(client.stdout, client.stderr), once(client, 'close')]);
-  return tail;
+  ], env);
 }
 
 async function exitCodeOf(name: string): Promise<number> {
@@ -52,11 +46,18 @@ async function exitCodeOf(name: string): Promise<number> {
 }
 
 async function runUntilEnd(options: ContainerOptions, interrupted: Promise<{ timedOut: boolean }>) {
-  await docker(createArguments(options), options.env);
-  const output = startAndLog(options);
+  await createContainer(options);
+  const output = dockerIntoLog(['start', '--attach', options.name], options.log);
   const interruption = await Promise.race([output.then(() => undefined), interrupted]);
   if (interruption) return { exitCode: undefined, ...interruption, output };
   return { exitCode: await exitCodeOf(options.name), timedOut: false, output };
+}
+
+export async function removeContainer(name: string, ended: PromiseSettledResult<unknown>): Promise<void> {
+  await docker(['rm', '--force', name]).catch((error: unknown) => {
+    const original = ended.status === 'rejected' ? `\n元の原因: ${messageOf(ended.reason)}` : '';
+    throw new ContainerNotRemovedError(`コンテナ ${name} を消せません: ${messageOf(error)}${original}`, { cause: error });
+  });
 }
 
 export async function runContainer(options: ContainerOptions, stopSignal?: AbortSignal): Promise<ContainerResult> {
@@ -67,13 +68,10 @@ export async function runContainer(options: ContainerOptions, stopSignal?: Abort
 
   const [ended] = await Promise.allSettled([runUntilEnd(options, interrupted.promise)]);
   clearTimeout(timer);
-  await docker(['rm', '--force', name]).catch((error: unknown) => {
-    const original = ended.status === 'rejected' ? `\n元の原因: ${messageOf(ended.reason)}` : '';
-    throw new ContainerNotRemovedError(`コンテナ ${name} を消せません: ${messageOf(error)}${original}`, { cause: error });
-  });
+  await removeContainer(name, ended);
   if (ended.status === 'rejected') throw ended.reason;
   const { exitCode, timedOut, output } = ended.value;
-  return { exitCode, timedOut, outputTail: await output };
+  return { exitCode, timedOut, outputTail: (await output).tail };
 }
 
 export async function checkDocker(): Promise<void> {
@@ -84,7 +82,6 @@ export async function checkDocker(): Promise<void> {
 }
 
 const listArguments = (label: string) => ['ps', '--all', '--quiet', '--filter', `label=${label}`];
-const linesOf = (output: string) => output.split('\n').filter(Boolean);
 
 export async function removeLeftoverContainers(label: string): Promise<void> {
   const ids = linesOf(await docker(listArguments(label)));

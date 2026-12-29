@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
+import type { RequestLog } from './request-log.ts';
 
 const COMMAND_TIMEOUT_MS = 60_000;
 const BUILD_TIMEOUT_MINUTES = 30;
@@ -28,6 +29,14 @@ export async function docker(args: string[], env: Record<string, string> = {}): 
   } finally {
     runningCommands.delete(running.child);
   }
+}
+
+export const linesOf = (output: string) => output.split('\n').filter(Boolean);
+
+export async function dockerIntoLog(args: string[], log: RequestLog): Promise<{ tail: string }> {
+  const client = spawn('docker', args, { env: dockerEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] });
+  const [output] = await Promise.all([log.output(client.stdout, client.stderr), once(client, 'close')]);
+  return output;
 }
 
 export async function dockerBuild(args: string[]): Promise<void> {
