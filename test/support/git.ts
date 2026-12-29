@@ -16,7 +16,7 @@ export async function git(directory: string, ...args: string[]): Promise<string>
   return stdout.trim();
 }
 
-export async function commitFile(directory: string, file: string, content: string | Buffer = file): Promise<string> {
+export async function commitFile(directory: string, file: string, content = file): Promise<string> {
   await writeFile(join(directory, file), content);
   await git(directory, 'add', file);
   await git(directory, 'commit', '-q', '-m', file);

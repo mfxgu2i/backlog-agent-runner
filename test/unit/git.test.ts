@@ -6,13 +6,12 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, describe, test, type TestContext } from 'node:test';
-import { inspect, promisify } from 'node:util';
+import { promisify } from 'node:util';
 import { ExplainedError } from '../../src/daemon/error-message.ts';
 import { Git, RESULT_BRANCH } from '../../src/daemon/git.ts';
 import { commitFile, git as run } from '../support/git.ts';
 
 const git = new Git();
-const LLM_KEY = 'sk-test-git-0123456789';
 type Fixture = Awaited<ReturnType<typeof createFixture>>;
 
 const execFileAsync = promisify(execFile);
@@ -32,10 +31,10 @@ async function createFixture(t: TestContext) {
 
   const createBundle = (...options: string[]) =>
     run(agentRepository, 'bundle', 'create', bundle, ...options, 'refs/heads/feature/PROJ-1');
-  const importBundle = (targetBranch = 'main', importer = git, startCommit = baseCommit) =>
+  const importBundle = (targetBranch = 'main', importer = git) =>
     importer.importCommits({
       url: remote, bareDirectory, bundle, branch: 'feature/PROJ-1',
-      startCommit, baseBranch: 'main', targetBranch, llmApiKey: LLM_KEY,
+      startCommit: baseCommit, baseBranch: 'main', targetBranch,
     });
 
   return {
@@ -117,7 +116,7 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
     await run(agentRepository, 'bundle', 'create', bundle, 'refs/heads/feature/PROJ-2');
     const imported = await git.importCommits({
       url: remote, bareDirectory, bundle, branch: 'feature/PROJ-2',
-      startCommit, baseBranch: 'main', targetBranch: 'main', llmApiKey: LLM_KEY,
+      startCommit, baseBranch: 'main', targetBranch: 'main',
     });
     assert.deepEqual(imported, { commit, hasNewCommits: true });
     await git.push({ bareDirectory, branch: 'feature/PROJ-2' });
@@ -211,61 +210,15 @@ describe('並べて動かすテスト', { concurrency: true }, () => {
     });
   }
 
-  test('ファイルの中身が欠けた束は、API キーがないことにせずに断る', async (t) => {
-    const { agentRepository, createBundle, importBundle } = await createFixture(t);
-    await commitFile(agentRepository, 'a.txt', LLM_KEY);
+  test('ファイルの中身が欠けた束を取り込んでも、push は断られる', async (t) => {
+    const { agentRepository, bareDirectory, createBundle, importBundle } = await createFixture(t);
+    await commitFile(agentRepository, 'a.txt');
     await createBundle('--filter=blob:none');
-    await assert.rejects(importBundle(), /rev-list --objects .*に失敗しました: .*missing/);
+    await assert.rejects(async () => {
+      await importBundle();
+      await git.push({ bareDirectory, branch: 'feature/PROJ-1' });
+    }, /git .*に失敗しました/);
   });
-
-  for (const [name, commitKey] of [
-    ['途中のコミットで消したファイル', async (repository: string) => {
-      await commitFile(repository, 'removed.txt', `key=${LLM_KEY}\n`);
-      await run(repository, 'rm', '-q', 'removed.txt');
-      await run(repository, 'commit', '-q', '-m', 'remove');
-    }],
-    ['バイナリのファイル', (repository: string) =>
-      commitFile(repository, 'image.bin', Buffer.concat([Buffer.from([0, 255, 128, 10]), Buffer.from(LLM_KEY), Buffer.alloc(9)]))],
-    ['大きなファイル', (repository: string) =>
-      commitFile(repository, 'large.txt', `${'x'.repeat(5_000_000)}${LLM_KEY}${'x'.repeat(1_000_000)}`)],
-    ['コミットメッセージ', (repository: string) =>
-      run(repository, 'commit', '-q', '--allow-empty', '-m', `使ったキーは ${LLM_KEY}`)],
-    ['ファイルの名前', async (repository: string) => {
-      await writeFile(join(repository, `${LLM_KEY}.txt`), 'x');
-      await run(repository, 'add', '--all');
-      await run(repository, 'commit', '-q', '-m', 'add');
-    }],
-  ] as const) {
-    test(`${name}に LLM の API キーがあれば、値を出さずに失敗する`, async (t) => {
-      const { agentRepository, importCommits } = await createFixture(t);
-      await commitKey(agentRepository);
-      await commitFile(agentRepository, 'a.txt');
-      await assert.rejects(importCommits(), (error: Error) => {
-        assert.match(error.message, /^コミットに LLM の API キーが含まれていたため、変更を反映しませんでした。\n/);
-        assert.ok(!inspect(error, { depth: Infinity, showHidden: true }).includes(LLM_KEY));
-        return true;
-      });
-    });
-  }
-
-  for (const existing of ['baseBranch', 'targetBranch', 'startCommit'] as const) {
-    test(`LLM の API キーが ${existing} にもとからあれば、止めない`, async (t) => {
-      const { remote, seed, agentRepository, bareDirectory, importCommits } = await createFixture(t);
-      const branch = { baseBranch: 'main', targetBranch: 'staging', startCommit: 'feature/PROJ-1' }[existing];
-      await run(seed, 'switch', '-q', '-C', 'key', baseCommit);
-      const keyCommit = await commitFile(seed, 'key.txt', LLM_KEY);
-      await run(seed, 'push', '-q', remote, `${baseCommit}:refs/heads/staging`);
-      await run(seed, 'push', '-q', remote, `key:refs/heads/${branch}`);
-      await run(agentRepository, 'fetch', '-q', remote, branch);
-      await run(agentRepository, 'reset', '-q', '--hard', 'FETCH_HEAD');
-      const importing = () => importCommits('staging', git, existing === 'startCommit' ? keyCommit : baseCommit);
-      assert.deepEqual(await importing(), { commit: keyCommit, hasNewCommits: existing === 'startCommit' });
-
-      await rm(bareDirectory, { recursive: true });
-      const commit = await commitFile(agentRepository, 'a.txt');
-      assert.deepEqual(await importing(), { commit, hasNewCommits: true });
-    });
-  }
 
   test('作業中に人が push していたら、上書きせずに失敗する', async (t) => {
     const fixture = await createFixture(t);
@@ -417,11 +370,10 @@ async function withFakeGit<T>(root: string, script: string, action: () => Promis
 }
 
 for (const [name, script, expected] of [
-  ['オブジェクトの一覧の取得が失敗した', `case "$*" in *' rev-list --objects '*) '${realGit}' "$@"; echo broken >&2; exit 1;; esac`, /rev-list --objects .*に失敗しました: broken/],
-  ['オブジェクトの読み取りが失敗した', `case "$*" in *' cat-file '*) echo broken >&2; exit 1;; esac`, /cat-file .*に失敗しました: broken/],
-  ['オブジェクトの読み取りが終わらない', `case "$*" in *' cat-file '*) exec sleep 20;; esac`, /cat-file .*が時間切れになりました/],
+  ['失敗した', `case "$*" in *' rev-list --count '*) echo broken >&2; exit 1;; esac`, /rev-list --count .*に失敗しました: broken/],
+  ['終わらない', `case "$*" in *' rev-list --count '*) exec sleep 20;; esac`, /rev-list --count .*が時間切れになりました/],
 ] as const) {
-  test(`${name}とき、LLM の API キーがないことにせずに失敗する`, async (t) => {
+  test(`新しいコミットの数え上げが${name}とき、コミットがないことにせずに失敗する`, async (t) => {
     const { root, agentRepository, importCommits } = await createFixture(t);
     await commitFile(agentRepository, 'a.txt');
     const impatient = new Git({ timeoutsMs: { other: 3000 } });
@@ -434,16 +386,6 @@ test('課題用ブランチが基点に取り込み済みかを調べられな�
   const script = `case "$*" in *' merge-base '*) echo broken >&2; exit 128;; esac`;
   await assert.rejects(
     withFakeGit(root, script, () => cloneForWork('feature/PROJ-2')), /merge-base .*に失敗しました: broken/);
-});
-
-test('LLM の API キーを、Git の引数にも環境変数にも渡さない', async (t) => {
-  const { root, agentRepository, importCommits } = await createFixture(t);
-  await commitFile(agentRepository, 'a.txt');
-  const seen = join(root, 'seen');
-  await withFakeGit(root, `{ echo "$@"; env; } >> '${seen}'`, () => importCommits());
-  const text = await readFile(seen, 'utf8');
-  assert.match(text, / cat-file /);
-  assert.ok(!text.includes(LLM_KEY));
 });
 
 for (const [version, supported] of [

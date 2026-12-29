@@ -43,7 +43,7 @@ async function createFixture() {
     },
     importCommits: () => new Git().importCommits({
       url: remote, bareDirectory: join(directory, 'bare'), bundle: join(outputDirectory, BUNDLE_FILE), branch,
-      startCommit, baseBranch: 'main', targetBranch: 'main', llmApiKey: 'sk-test-0123456789',
+      startCommit, baseBranch: 'main', targetBranch: 'main',
     }),
   };
 }

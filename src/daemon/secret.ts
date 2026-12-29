@@ -14,15 +14,3 @@ export async function* hidingSecret(source: AsyncIterable<Buffer>, secret: strin
   }
   yield Buffer.from(held, 'latin1');
 }
-
-export async function includesSecret(source: AsyncIterable<Buffer>, secret: string): Promise<boolean> {
-  const needle = Buffer.from(secret);
-  let held = Buffer.alloc(0);
-  let found = false;
-  for await (const chunk of source) {
-    const data = Buffer.concat([held, chunk]);
-    found ||= data.includes(needle);
-    held = data.subarray(Math.max(0, data.length - needle.length + 1));
-  }
-  return found;
-}

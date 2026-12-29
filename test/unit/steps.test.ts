@@ -191,8 +191,8 @@ test('準備から後片付けまでを、部品をつないで進める', async
   assert.deepEqual(opened, { url: `${backlog.url}/git/PROJ/website/pullRequests/1`, change: 'created' });
   const sent = backlog.requests.find((each) => each.method === 'POST')?.body;
   assert.deepEqual(sent, {
-    summary: '件名 ***',
-    description: '説明 ***\n\n自動検証: なし\n関連する課題: PROJ-1',
+    summary: `件名 ${KEY}`,
+    description: `説明 ${KEY}\n\n自動検証: なし\n関連する課題: PROJ-1`,
     base: 'staging', branch: 'feature/PROJ-1', issueId: String(request.issue.id), assigneeId: '20',
   });
 
@@ -200,7 +200,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
   const [started, reported] = backlog.updates;
   assert.deepEqual(started, { comment: START_COMMENT, statusId: '2' });
   assert.equal(reported?.assigneeId, '20');
-  assert.match(reported?.comment ?? '', /報告\n\n## 確認してほしいこと\n- 確認 \*\*\*$/);
+  assert.ok(reported?.comment?.endsWith(`報告\n\n## 確認してほしいこと\n- 確認 ${KEY}`), reported?.comment);
   await steps.discard(workspace);
   assert.deepEqual(await readdir(join(dataDir, 'work')), []);
 
@@ -244,8 +244,8 @@ test('開いている PR があれば、作らずに件名と説明を置き換�
   assert.ok(!backlog.requests.some((each) => each.method === 'POST'));
   const sent = backlog.requests.filter((each) => each.method === 'PATCH');
   assert.deepEqual(sent.map((each) => each.body), [{
-    summary: '件名 ***',
-    description: '説明 ***\n\n自動検証: なし\n関連する課題: PROJ-1',
+    summary: `件名 ${KEY}`,
+    description: `説明 ${KEY}\n\n自動検証: なし\n関連する課題: PROJ-1`,
   }]);
 });
 
@@ -303,12 +303,12 @@ test('思わぬエラーは、課題には書かず、伏せ字にしてログ�
   assert.match(await readLog(), /結果: 準備で失敗しました\ngit clone に失敗しました: \*\*\*\n/);
 });
 
-test('検証の出力は、プロジェクトの記法のコードブロックに、伏せ字にして入れる', async () => {
+test('検証の出力は、プロジェクトの記法のコードブロックに入れる', async () => {
   request.textFormat = 'backlog';
   await steps.report(request, steps.createWorkspace(request), {
-    kind: 'failure', stage: '検証', reason: '理由', isExplained: true, output: `出力 ${KEY}`,
+    kind: 'failure', stage: '検証', reason: '理由', isExplained: true, output: '出力',
   });
-  assert.match(backlog.updates[0]?.comment ?? '', /\n\n\{code\}\n出力 \*\*\*\n\{\/code\}\n\n/);
+  assert.match(backlog.updates[0]?.comment ?? '', /\n\n\{code\}\n出力\n\{\/code\}\n\n/);
 });
 
 test('検証が検証の時間の上限を超えたら、作業の時間の上限を待たずに、時間切れの不合格にする', { timeout: 20_000 }, async () => {
@@ -419,7 +419,7 @@ for (const [name, projectSearch, accepted, pattern] of [
     await useDocker(searchThenSubmit);
     const { accepted: submission } = await steps.runAgent(request, workspace);
     assert.equal(submission?.tool, 'submit');
-    const created = JSON.parse(await readFile(join(binDir, 'work-created.json'), 'utf8'));
+    const created = await createdFor('work');
     assert.equal(created.env.PROJECT_SEARCH, String(projectSearch));
     const response = JSON.parse((submission as SubmitRequest).arguments.report);
     assert.equal(response.accepted, accepted);
@@ -534,16 +534,15 @@ test('着手を課題に知らせられなければ、コンテナを止めて�
   await assert.rejects(readFile(join(binDir, 'work-pid')), { code: 'ENOENT' });
 });
 
-test('課題と PR には、制御文字を除いてから伏せ字にした文を送り、件名は1行にする', async () => {
+test('課題と PR には、制御文字を除いた文を送り、件名は1行にする', async () => {
   const workspace = steps.createWorkspace(request);
-  const split = `${KEY.slice(0, 5)}\x00${KEY.slice(5)}`;
-  const dirty = `\x1b[31m赤\x1b[0m\x07\r\n\t${split}\x9f`;
+  const dirty = `\x1b[31m赤\x1b[0m\x07\r\n\t本\x00文\x9f`;
   await steps.openPullRequest(
-    request, workspace, { title: `件\n\n名\u2028\x08${split}`, description: dirty, report: '報告', openItems: [] }, { kind: 'skipped' });
+    request, workspace, { title: `件\n\n名\u2028\x08です`, description: dirty, report: '報告', openItems: [] }, { kind: 'skipped' });
   const sent = backlog.requests.find((each) => each.method === 'POST')?.body;
-  assert.equal(sent?.summary, '件 名 ***');
-  assert.ok(sent?.description?.startsWith('赤\n\t***\n\n'), JSON.stringify(sent?.description));
+  assert.equal(sent?.summary, '件 名 です');
+  assert.ok(sent?.description?.startsWith('赤\n\t本文\n\n'), JSON.stringify(sent?.description));
 
   await steps.report(request, workspace, { kind: 'question', question: dirty });
-  assert.match(backlog.updates[0]?.comment ?? '', /^赤\n\t\*\*\*$/);
+  assert.match(backlog.updates[0]?.comment ?? '', /^赤\n\t本文$/);
 });

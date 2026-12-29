@@ -19,7 +19,6 @@ import { runContainerBehindProxy, type ProxiedContainerOptions, type ProxySettin
 import { writePullRequests } from './pull-requests.ts';
 import { removeTree } from './remove-tree.ts';
 import { RequestLog, timestamp } from './request-log.ts';
-import { hideSecret } from './secret.ts';
 import { verify } from './verify.ts';
 
 const SCAN_INTERVAL_MS = 1000;
@@ -53,8 +52,6 @@ export function createSteps({ client, git, config, images, proxyImage, ai, llmAp
   client: BacklogClient; git: Git; config: Config; images: Map<string, string>; proxyImage: string;
   ai: User & { mailAddress: string }; llmApiKey: string; label: string;
 }): Steps {
-  const clean = (text: string) => hideSecret(stripControlCharacters(text), llmApiKey);
-
   const containerFor = (purpose: string, { project }: IssueRequest, { log }: Workspace) =>
     ({
       name: `backlog-agent-${purpose}-${randomUUID()}`, label, image: images.get(project.key)!,
@@ -165,7 +162,6 @@ export function createSteps({ client, git, config, images, proxyImage, ai, llmAp
         startCommit,
         baseBranch: project.baseBranch,
         targetBranch: project.targetBranch,
-        llmApiKey,
       });
     },
 
@@ -192,8 +188,8 @@ export function createSteps({ client, git, config, images, proxyImage, ai, llmAp
 
     async openPullRequest({ project, issue, requester }, { branch }, submitted, verification) {
       const texts = {
-        summary: clean(submitted.title).replace(/[\n\u2028\u2029]+/g, ' '),
-        description: clean(pullRequestDescription(submitted, verification, issue.issueKey)),
+        summary: stripControlCharacters(submitted.title).replace(/[\n\u2028\u2029]+/g, ' '),
+        description: stripControlCharacters(pullRequestDescription(submitted, verification, issue.issueKey)),
       };
       const open = (await client.getPullRequests(project, { issueId: issue.id, branch })).findLast(isOpen);
       if (!open) {
@@ -208,8 +204,8 @@ export function createSteps({ client, git, config, images, proxyImage, ai, llmAp
 
     async report(request, { log }, outcome) {
       const { issue, requester, textFormat } = request;
-      const result = clean(commentFor(outcome, textFormat));
-      log.line(`結果: ${outcome.kind === 'failure' ? `${outcome.stage}で失敗しました\n${clean(outcome.reason)}` : result}`);
+      const result = stripControlCharacters(commentFor(outcome, textFormat));
+      log.line(`結果: ${outcome.kind === 'failure' ? `${outcome.stage}で失敗しました\n${stripControlCharacters(outcome.reason)}` : result}`);
       const lateComments = KINDS_WITH_LATE_COMMENTS.includes(outcome.kind) ? await countLateComments(request) : 0;
       const comment = lateComments > 0 ? `${result}\n\n${lateCommentsNotice(lateComments)}` : result;
       const { assignee } = await client.getIssue(issue.issueKey);

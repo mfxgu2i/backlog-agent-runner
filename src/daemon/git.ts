@@ -1,19 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import type { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
-import { pipeline } from 'node:stream/promises';
 import { ExplainedError } from './error-message.ts';
-import { includesSecret } from './secret.ts';
 
 export const RESULT_BRANCH = 'agent-result';
 
 const REQUIRED_VERSION = { major: 2, minor: 32 };
 const DEFAULT_TIMEOUTS_MS = { transfer: 10 * 60_000, other: 60_000 };
 const STDERR_LIMIT = 100_000;
-
-type RunOptions = { timeoutMs?: number; input?: string };
 
 const LOCAL_BRANCH_PREFIX = 'refs/heads/';
 const remoteRef = (branch: string) => `refs/remotes/origin/${branch}`;
@@ -104,9 +99,9 @@ export class Git {
 
   async importCommits(input: {
     url: string; bareDirectory: string; bundle: string; branch: string;
-    startCommit: string; baseBranch: string; targetBranch: string; llmApiKey: string;
+    startCommit: string; baseBranch: string; targetBranch: string;
   }): Promise<{ commit: string; hasNewCommits: boolean }> {
-    const { url, bareDirectory, bundle, branch, startCommit, baseBranch, targetBranch, llmApiKey } = input;
+    const { url, bareDirectory, bundle, branch, startCommit, baseBranch, targetBranch } = input;
     const timeoutMs = this.#timeoutsMs.transfer;
     await this.#run(['clone', '--quiet', '--bare', '--', url, bareDirectory], { timeoutMs });
     const bare = `--git-dir=${bareDirectory}`;
@@ -120,9 +115,9 @@ export class Git {
     }
     await this.#run([bare, 'update-ref', `refs/heads/${RESULT_BRANCH}`, commit]);
 
-    const unmerged = [commit, '--not', `refs/heads/${baseBranch}`, `refs/heads/${targetBranch}`];
-    await this.#assertKeyNotIncluded(bare, [...unmerged, startCommit], llmApiKey);
-    const count = await this.#run([bare, 'rev-list', '--count', ...unmerged]);
+    const count = await this.#run([
+      bare, 'rev-list', '--count', commit, '--not', `refs/heads/${baseBranch}`, `refs/heads/${targetBranch}`,
+    ]);
     return { commit, hasNewCommits: Number(count) > 0 };
   }
 
@@ -148,32 +143,9 @@ export class Git {
     }
   }
 
-  async #assertKeyNotIncluded(bare: string, range: string[], llmApiKey: string): Promise<void> {
-    const objects = await this.#run([bare, 'rev-list', '--objects', '--no-object-names', ...range]);
-    const included = await this.#stream(
-      [bare, 'cat-file', '--batch', '--buffer'], (contents) => includesSecret(contents, llmApiKey), { input: objects });
-    if (!included) return;
-    throw new ExplainedError([
-      'コミットに LLM の API キーが含まれていたため、変更を反映しませんでした。',
-      'API キーを含めないようコメントで伝えてください。',
-      '今回の変更は残っていません。',
-    ].join('\n'));
-  }
-
-  async #run(args: string[], options?: RunOptions): Promise<string> {
-    return (await this.#stream(args, text, options)).trim();
-  }
-
-  async #stream<T>(
-    args: string[], read: (stdout: Readable) => Promise<T>,
-    { timeoutMs = this.#timeoutsMs.other, input }: RunOptions = {},
-  ): Promise<T> {
+  async #run(args: string[], { timeoutMs = this.#timeoutsMs.other }: { timeoutMs?: number } = {}): Promise<string> {
     if (this.#isStopped) throw new Error('終了処理中のため、Git を実行しませんでした');
-    const child = spawn('git', args, {
-      env: gitEnvironment(),
-      detached: true,
-      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-    });
+    const child = spawn('git', args, { env: gitEnvironment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const failure = (reason: string, cause: unknown) => new Error(`git ${args.join(' ')} ${reason}`, { cause });
     if (child.pid === undefined) {
       const [error] = await once(child, 'error') as [Error];
@@ -181,9 +153,8 @@ export class Git {
     }
 
     this.#running.add(child);
-    const stdout = child.stdout!;
     let stderr = '';
-    child.stderr!.setEncoding('utf8').on('data', (chunk: string) => (stderr = (stderr + chunk).slice(-STDERR_LIMIT)));
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr = (stderr + chunk).slice(-STDERR_LIMIT)));
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -199,11 +170,10 @@ export class Git {
         else resolve();
       });
     });
-    const reading = read(stdout).finally(() => stdout.destroy());
-    const feeding = input === undefined ? undefined : pipeline([input], child.stdin!);
-    for (const each of await Promise.allSettled([reading, closed, feeding])) {
+    const reading = text(child.stdout);
+    for (const each of await Promise.allSettled([reading, closed])) {
       if (each.status === 'rejected') throw each.reason;
     }
-    return reading;
+    return (await reading).trim();
   }
 }
