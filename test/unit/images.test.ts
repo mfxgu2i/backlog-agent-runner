@@ -53,7 +53,7 @@ test('ベースイメージは、いまの版がなければビルドし、次�
   const second = await prepareImages({ directory, config: configWith(project) });
 
   assert.deepEqual(await builds(), [[
-    'build', '--tag', baseImage,
+    'build', '--pull', '--no-cache', '--tag', baseImage,
     '--file', join(repositoryRoot, 'images/base/Dockerfile'), repositoryRoot,
   ]]);
   assert.equal(first.base, `id-of-${baseImage}`);

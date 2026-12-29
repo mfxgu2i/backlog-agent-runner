@@ -11,8 +11,10 @@ const PROJECT_REPOSITORY = 'backlog-agent-runner-project';
 
 export const baseImage = `${BASE_REPOSITORY}:${packageVersion}`;
 
-async function build({ tag, dockerfile, context }: { tag: string; dockerfile: string; context: string }) {
-  await dockerBuild(['--tag', tag, '--file', dockerfile, context]).catch((error: unknown) => {
+type Build = { tag: string; dockerfile: string; context: string; options?: string[] };
+
+async function build({ tag, dockerfile, context, options = [] }: Build) {
+  await dockerBuild([...options, '--tag', tag, '--file', dockerfile, context]).catch((error: unknown) => {
     throw new Error(`イメージ ${tag} のビルドに失敗しました: ${messageOf(error)}`, { cause: error });
   });
 }
@@ -32,14 +34,19 @@ export async function assertImageExists(id: string): Promise<void> {
   await docker(['image', 'inspect', '--format', '{{.Id}}', id]);
 }
 
+const baseBuild: Build = {
+  tag: baseImage, dockerfile: join(packageRoot, 'images', 'base', 'Dockerfile'), context: packageRoot,
+};
+
 export function buildBaseImage(): Promise<void> {
-  return build({ tag: baseImage, dockerfile: join(packageRoot, 'images', 'base', 'Dockerfile'), context: packageRoot });
+  return build(baseBuild);
 }
 
 export async function prepareBaseImage(): Promise<string> {
   const existing = await imageId(baseImage);
   if (existing) return existing;
-  await buildBaseImage();
+  // キャッシュを使うと、版を上げても、修正の入っていない古い Squid が残る
+  await build({ ...baseBuild, options: ['--pull', '--no-cache'] });
   return builtImageId(baseImage);
 }
 
