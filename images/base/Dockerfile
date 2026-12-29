@@ -16,7 +16,7 @@ COPY package.json npm-shrinkwrap.json ./
 RUN npm ci --omit=dev \
   && rm -rf /root/.npm
 COPY images/base/mcp.json ./
-COPY images/base/common-rules.md images/base/project-search-rules.md images/base/
+COPY images/base/system-prompt.md images/base/project-search-prompt.md images/base/
 COPY images/base/squid.conf images/base/llm-relay.conf images/base/
 COPY --chmod=755 images/base/run-proxy images/base/wait-for-proxy /usr/local/bin/
 COPY src/shared src/shared/

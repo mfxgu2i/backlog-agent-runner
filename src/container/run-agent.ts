@@ -25,8 +25,8 @@ const readRules = (name: string) => readFileSync(new URL(`../../images/base/${na
 function main() {
   const repo = join(process.env.AGENT_WORK_DIR ?? '/work', 'repo');
   const rules = [
-    readRules('common-rules.md'),
-    ...(process.env.PROJECT_SEARCH === 'true' ? [readRules('project-search-rules.md')] : []),
+    readRules('system-prompt.md'),
+    ...(process.env.PROJECT_SEARCH === 'true' ? [readRules('project-search-prompt.md')] : []),
   ].join('\n');
   const claude = spawn(
     'claude',

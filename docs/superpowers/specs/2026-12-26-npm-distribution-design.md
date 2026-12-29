@@ -445,14 +445,14 @@ RUN apt-get update \
 `run-agent` は、次のことを行う。
 
 - `/work/repo` のリポジトリで作業し、変更をコミットする
-- `/work/materials` の資料を読ませ、共通ルールをシステムプロンプトに入れる
+- `/work/materials` の資料を読ませ、作業ルールをシステムプロンプトに入れる
 - `/work/requests` と `/work/responses` を使う MCP のサーバーを、ハーネスに登録する
-- 環境変数の `PROJECT_SEARCH` が `true` なら、`search_project` と `read_project` のツールと、調べることについての共通ルールを加える
+- 環境変数の `PROJECT_SEARCH` が `true` なら、`search_project` と `read_project` のツールと、調べることについての作業ルールを加える
 - LLM の API を、環境変数の `LLM_BASE_URL` の URL で呼ぶ（API キーはプロキシが付けるので、`run-agent` には渡されない）
 - LLM の利用料を、環境変数の `LLM_BUDGET_USD` までに抑える
 - 終わったら0、利用料の上限に達したら10、失敗したらそれ以外の終了コードを返す
 
-ベースイメージを `FROM` に書けば、共通ルールと MCP のサーバーはそのまま使え、`run-agent` だけを差し替えられる。
+ベースイメージを `FROM` に書けば、作業ルールと MCP のサーバーはそのまま使え、`run-agent` だけを差し替えられる。
 
 ## npm のパッケージ
 
@@ -466,7 +466,7 @@ RUN apt-get update \
 - Node.js の版が足りなければ、必要な版を示して終わる
 
 版を試すたびに上げるのは、ベースイメージを版ごとに1回しかビルドしないためである。
-同じ版のまま渡すと、古い `run-agent` や共通ルールが使われ続ける。
+同じ版のまま渡すと、古い `run-agent` や作業ルールが使われ続ける。
 
 JavaScript に変換するのは、Node.js が `node_modules` の中の TypeScript を実行しないためである。
 

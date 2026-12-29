@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { exitCodeFor } from '../../src/container/run-agent.ts';
 
 const runAgent = fileURLToPath(new URL('../../src/container/run-agent.ts', import.meta.url));
-const commonRules = new URL('../../images/base/common-rules.md', import.meta.url);
-const searchRules = new URL('../../images/base/project-search-rules.md', import.meta.url);
+const workRules = new URL('../../images/base/system-prompt.md', import.meta.url);
+const searchRules = new URL('../../images/base/project-search-prompt.md', import.meta.url);
 
 const success = JSON.stringify({ type: 'result', subtype: 'success', is_error: false });
 const overBudget = JSON.stringify({ type: 'result', subtype: 'error_max_budget_usd', is_error: true });
@@ -86,7 +86,7 @@ test('決めた引数で、リポジトリの中で Claude Code を起動する'
   const run = await runAgentWithFakeClaude({ files: {} });
   assert.deepEqual(run.args, [
     '-p', '/work/materials にある課題の依頼に取り組んでください。',
-    '--append-system-prompt', await readFile(commonRules, 'utf8'),
+    '--append-system-prompt', await readFile(workRules, 'utf8'),
     '--mcp-config', '/opt/agent/mcp.json',
     '--settings', '{"enableAllProjectMcpServers":true,"skipWebFetchPreflight":true,"attribution":{"commit":"","pr":""}}',
     '--max-budget-usd', '5',
@@ -114,18 +114,18 @@ test('claude を起動できなければ、理由を出して失敗にする', a
   assert.match(run.stderr, /claude を起動できません.*ENOENT/);
 });
 
-test('AGENTS.md は Claude Code が自分で読むので、システムプロンプトには共通ルールだけを入れる', async () => {
+test('AGENTS.md は Claude Code が自分で読むので、システムプロンプトには作業ルールだけを入れる', async () => {
   const run = await runAgentWithFakeClaude({ files: { 'AGENTS.md': '独自の決まり' } });
-  assert.equal(run.systemPrompt, await readFile(commonRules, 'utf8'));
+  assert.equal(run.systemPrompt, await readFile(workRules, 'utf8'));
 });
 
-test('調べられるプロジェクトでは、共通ルールに続けて、調べることについてのルールを渡す', async () => {
+test('調べられるプロジェクトでは、作業ルールに続けて、調べることについてのルールを渡す', async () => {
   const run = await runAgentWithFakeClaude({ files: {}, projectSearch: 'true' });
-  assert.equal(run.systemPrompt, `${await readFile(commonRules, 'utf8')}\n${await readFile(searchRules, 'utf8')}`);
+  assert.equal(run.systemPrompt, `${await readFile(workRules, 'utf8')}\n${await readFile(searchRules, 'utf8')}`);
   assert.equal(run.env.PROJECT_SEARCH, 'true');
 });
 
-test('調べられないプロジェクトでは、共通ルールだけを渡す', async () => {
+test('調べられないプロジェクトでは、作業ルールだけを渡す', async () => {
   const run = await runAgentWithFakeClaude({ files: {}, projectSearch: 'false' });
-  assert.equal(run.systemPrompt, await readFile(commonRules, 'utf8'));
+  assert.equal(run.systemPrompt, await readFile(workRules, 'utf8'));
 });

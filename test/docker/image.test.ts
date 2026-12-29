@@ -106,16 +106,16 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
     assert.deepEqual(await listToolsInContainer(options), ['ask', 'read_project', 'search_project', 'start', 'submit']);
     const script = 'mkdir -p /tmp/work/repo && PATH=/fake:$PATH AGENT_WORK_DIR=/tmp/work LLM_BUDGET_USD=5 run-agent';
     await assert.rejects(dockerRun(['sh', '-c', script], [...options, '-v', `${fake}:/fake:ro`]), (error: any) => {
-      assert.match(error.stdout, /# 共通ルール[^]*\n## 過去の課題とドキュメント\n/);
+      assert.match(error.stdout, /# 作業ルール[^]*\n## 過去の課題とドキュメント\n/);
       return true;
     });
   });
 
-  test('run-agent が共通ルールを渡して Claude Code を動かし、終了コードを返す', async () => {
+  test('run-agent が作業ルールを渡して Claude Code を動かし、終了コードを返す', async () => {
     const script = 'mkdir -p /tmp/work/repo && PATH=/fake:$PATH AGENT_WORK_DIR=/tmp/work LLM_BUDGET_USD=5 run-agent';
     await assert.rejects(dockerRun(['sh', '-c', script], ['-v', `${fake}:/fake:ro`]), (error: any) => {
       assert.equal(error.code, 10);
-      assert.match(error.stdout, /# 共通ルール/);
+      assert.match(error.stdout, /# 作業ルール/);
       return true;
     });
   });
