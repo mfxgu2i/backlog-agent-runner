@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { before, describe, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { buildBaseImage } from '../../src/daemon/images.ts';
 import { runOnBridge, startProxyWithUpstream } from '../support/upstream.ts';
 import { until } from '../support/until.ts';
@@ -197,6 +198,13 @@ describe('ベースイメージのプロキシ', { concurrency: true, timeout: 3
     const response = await evaluate(proxy, `get(3128, 'http://api.anthropic.com/direct')`);
     assert.match(response, /"path":"\/direct"/);
     assert.doesNotMatch(response, /x-api-key/i);
+  });
+
+  test('コンテナが何も送らなければ、プロキシからも外に送らず、ログにも書かない', async (t) => {
+    const proxy = await startProxyWithUpstream(t, { allowedHosts: ['registry.npmjs.org'], llmApiKey: KEY });
+    await sleep(42_000);
+    assert.doesNotMatch(await proxy.proxyLog(), /通信/);
+    assert.doesNotMatch(await proxy.upstreamLog(), /要求/);
   });
 
   test('API キーがなければ、中継しない', async (t) => {
