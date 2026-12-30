@@ -125,8 +125,8 @@ export async function init({ directory, prompter, logger, baseUrlOf = (host) => 
   const baseBranch = await askBranch(prompter, logger, '作業の起点にするブランチを入力してください', branches);
   const targetBranch = await askBranch(prompter, logger, 'PR のマージ先のブランチを入力してください', branches);
   const verify = await prompter.ask('検証コマンドを入力してください', NO_VERIFICATION);
-  logger.warn('project', '過去の課題やドキュメントにパスワードなどが書かれていると、エージェントにも渡ります');
-  const projectSearch = await prompter.choose('エージェントに、このプロジェクトの過去の課題とドキュメントを調べさせますか？', ['はい', 'いいえ']) === 0;
+  logger.warn('project', 'プロジェクト内の課題やドキュメントにパスワードなどが書かれていると、エージェントにも渡ります');
+  const projectSearch = await prompter.choose('エージェントに、このプロジェクト内の課題とドキュメントを調べさせますか？', ['はい', 'いいえ']) === 0;
 
   const env = formatEnv({
     BACKLOG_AGENT_RUNNER_BACKLOG_API_KEY: apiKey,

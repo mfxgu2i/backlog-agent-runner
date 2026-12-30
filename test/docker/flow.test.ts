@@ -160,7 +160,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
   });
 
   for (const [name, scenarioName, projectSearch, pattern] of [
-    ['過去の課題とドキュメントを調べて submit すると、読んだ内容を報告できる', 'lookUp', true, /終了日は3月31日です[^]*公開の前に確かめます/],
+    ['プロジェクト内の課題とドキュメントを調べて submit すると、読んだ内容を報告できる', 'lookUp', true, /終了日は3月31日です[^]*公開の前に確かめます/],
     ['調べられないプロジェクトでは、要求を直接置いても断られ、そのあとの submit で PR ができる', 'lookUpDirectly', false, /調べられません/],
   ] as const) {
     test(name, async (t) => {

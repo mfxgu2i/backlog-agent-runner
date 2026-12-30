@@ -357,7 +357,7 @@ test('調べられないプロジェクトでは、調べる要求を断り、su
   await put(A, JSON.stringify(search));
   await inbox.scan();
   assert.deepEqual(await reply(A), {
-    accepted: false, message: 'このプロジェクトでは、過去の課題とドキュメントを調べられません。',
+    accepted: false, message: 'このプロジェクトでは、課題とドキュメントを調べられません。',
   });
   await put(START, JSON.stringify(start));
   await inbox.scan();

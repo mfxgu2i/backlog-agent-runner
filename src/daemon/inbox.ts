@@ -56,7 +56,7 @@ export class RequestInbox {
     if (request.tool === 'search_project' || request.tool === 'read_project') {
       return this.#handlers.lookup
         ? this.#handlers.lookup(request)
-        : { accepted: false, message: 'このプロジェクトでは、過去の課題とドキュメントを調べられません。' };
+        : { accepted: false, message: 'このプロジェクトでは、課題とドキュメントを調べられません。' };
     }
     if (request.tool === 'start') return this.#start();
     if (request.tool === 'submit' && !this.#started) {

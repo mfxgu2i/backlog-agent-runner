@@ -106,7 +106,7 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
     assert.deepEqual(await listToolsInContainer(options), ['ask', 'read_project', 'search_project', 'start', 'submit']);
     const script = 'mkdir -p /tmp/work/repo && PATH=/fake:$PATH AGENT_WORK_DIR=/tmp/work LLM_BUDGET_USD=5 run-agent';
     await assert.rejects(dockerRun(['sh', '-c', script], [...options, '-v', `${fake}:/fake:ro`]), (error: any) => {
-      assert.match(error.stdout, /# 作業ルール[^]*\n## 過去の課題とドキュメント\n/);
+      assert.match(error.stdout, /# 作業ルール[^]*\n## プロジェクト内の課題とドキュメント\n/);
       return true;
     });
   });

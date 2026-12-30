@@ -113,7 +113,7 @@ test('ブランチと検証のコマンドは、何も入れなければ、既�
 });
 
 for (const [answer, projectSearch] of [['はい', true], ['いいえ', false]] as const) {
-  test(`過去の課題とドキュメントを調べさせるかに「${answer}」と答えると、設定に projectSearch: ${projectSearch} を書く`, async () => {
+  test(`プロジェクト内の課題とドキュメントを調べさせるかに「${answer}」と答えると、設定に projectSearch: ${projectSearch} を書く`, async () => {
     await run(scripted([...answers.slice(0, -1), answer]));
     const written = parse(await readFile(join(directory, 'config.yaml'), 'utf8'));
     assert.equal(written.projects.PROJ.projectSearch, projectSearch);
@@ -246,7 +246,7 @@ test('アカウントと鍵、調べさせるかを選ぶときの注意と、�
   await run(prompter);
   assert.match(prompter.said(), new RegExp(`${AI.name}[\\s\\S]*担当する課題は、すべて作業の対象になります`));
   assert.match(prompter.said(), /自分の Backlog アカウントの鍵で接続すると、自分の名前で push されます/);
-  assert.match(prompter.said(), /過去の課題やドキュメントにパスワードなどが書かれていると、エージェントにも渡ります/);
+  assert.match(prompter.said(), /プロジェクト内の課題やドキュメントにパスワードなどが書かれていると、エージェントにも渡ります/);
   assert.match(prompter.said(), /backlog-agent-runner start/);
   assert.ok(prompter.said().includes(join(packageRoot, 'images', 'examples')));
   for (const key of [FakeBacklog.API_KEY, LLM_KEY]) assert.ok(!prompter.said().includes(key));
