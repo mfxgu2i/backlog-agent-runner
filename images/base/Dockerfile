@@ -23,7 +23,5 @@ COPY src/shared src/shared/
 COPY src/container src/container/
 RUN chmod -R u=rwX,go=rX /opt/agent
 
-COPY images/base/skills /home/agent/.claude/skills/
-RUN chmod -R u=rwX,go=rX /home/agent/.claude/skills \
-  && chmod 1777 /home/agent /home/agent/.claude
+RUN mkdir -p /home/agent && chmod 1777 /home/agent
 ENV HOME=/home/agent DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1

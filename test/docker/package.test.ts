@@ -35,7 +35,7 @@ describe('npm のパッケージ', { timeout: 300_000 }, () => {
     for (const name of [
       'dist/cli.js', 'images/base/Dockerfile', 'images/base/squid.conf', 'images/base/llm-relay.conf', 'images/base/run-proxy',
       'images/base/wait-for-proxy',
-      'images/base/skills/yomiyasu/SKILL.md', 'images/base/skills/yomiyasu/LICENSE', 'images/examples/php/Dockerfile', 'npm-shrinkwrap.json', '.dockerignore',
+      'images/examples/php/Dockerfile', 'npm-shrinkwrap.json', '.dockerignore',
     ]) assert.ok(files.includes(name), name);
   });
 
