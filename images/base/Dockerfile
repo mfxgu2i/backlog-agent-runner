@@ -2,7 +2,7 @@ FROM node:26-trixie-slim
 
 # GnuTLS 版の squid では、LLM の API への TLS の接続に失敗する
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git squid-openssl \
+  && apt-get install -y --no-install-recommends ca-certificates file git python3 squid-openssl \
   && rm -rf /var/lib/apt/lists/*
 RUN git config --system --add safe.directory '*'
 RUN npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 \

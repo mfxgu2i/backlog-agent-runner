@@ -132,6 +132,10 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
     assert.equal(await dockerRun(['sh', '-c', script]), '*\n');
   });
 
+  test('エージェントがよく使う file と python3 が入っている', async () => {
+    assert.match(await dockerRun(['sh', '-c', 'file --brief /opt/agent/package.json && python3 -c "import json, struct; print(1)"']), /JSON[^]*\n1\n$/);
+  });
+
   test('エージェントは /opt/agent を書き換えられない', async () => {
     const script = 'find /opt/agent \\( -writable -o ! -user root \\) -print';
     assert.equal(await dockerRun(['sh', '-c', script]), '');
