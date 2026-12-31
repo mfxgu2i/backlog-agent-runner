@@ -19,6 +19,7 @@ import { runContainerBehindProxy, type ProxiedContainerOptions, type ProxySettin
 import { writePullRequests } from './pull-requests.ts';
 import { removeTree } from './remove-tree.ts';
 import { RequestLog, timestamp } from './request-log.ts';
+import { logDirectory, workDirectory } from './settings.ts';
 import { verify } from './verify.ts';
 
 const SCAN_INTERVAL_MS = 1000;
@@ -71,7 +72,7 @@ export function createSteps({ client, git, config, images, proxyImage, ai, llmAp
   return {
     createWorkspace({ issue }) {
       const name = `${issue.issueKey}-${timestamp(new Date())}`;
-      const directory = join(config.dataDir, 'work', name);
+      const directory = join(workDirectory(config.dataDir), name);
       return {
         directory,
         repo: join(directory, 'repo'),
@@ -81,7 +82,7 @@ export function createSteps({ client, git, config, images, proxyImage, ai, llmAp
         bundle: join(directory, 'bundle'),
         bare: join(directory, 'bare'),
         branch: `feature/${issue.issueKey}`,
-        log: new RequestLog(join(config.dataDir, 'logs', `${name}.log`), llmApiKey),
+        log: new RequestLog(join(logDirectory(config.dataDir), `${name}.log`), llmApiKey),
       };
     },
 

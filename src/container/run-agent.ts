@@ -2,11 +2,12 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { USAGE_LIMIT_EXIT_CODE } from '../shared/exchange.ts';
 
 type Result = { subtype: string; is_error: boolean };
 
-export function exitCodeFor(lastResult: Result | undefined): 0 | 1 | 10 {
-  if (lastResult?.subtype === 'error_max_budget_usd') return 10;
+export function exitCodeFor(lastResult: Result | undefined): number {
+  if (lastResult?.subtype === 'error_max_budget_usd') return USAGE_LIMIT_EXIT_CODE;
   return lastResult && !lastResult.is_error ? 0 : 1;
 }
 

@@ -6,6 +6,9 @@ import { readIfExists } from './files.ts';
 export const CONFIG_FILE = 'config.yaml';
 export const ENV_FILE = '.env';
 
+export const workDirectory = (dataDir: string) => join(dataDir, 'work');
+export const logDirectory = (dataDir: string) => join(dataDir, 'logs');
+
 export type Settings = { directory: string; config: Config; backlogApiKey: string; llmApiKey: string };
 
 export function assertNotRoot(): void {

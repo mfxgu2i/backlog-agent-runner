@@ -1,4 +1,4 @@
-import type { ResultRequest, SubmitRequest } from '../shared/exchange.ts';
+import { USAGE_LIMIT_EXIT_CODE, type ResultRequest, type SubmitRequest } from '../shared/exchange.ts';
 import type { Comment, Issue, TextFormat, User } from './backlog.ts';
 import type { Config, ProjectConfig } from './config.ts';
 import { ContainerNotRemovedError } from './container.ts';
@@ -45,7 +45,6 @@ export type Steps = {
   discard(workspace: Workspace): Promise<void>;
 };
 
-const USAGE_LIMIT_EXIT_CODE = 10;
 const SPLIT_ADVICE = '依頼を分けると上限に収まることがあります。';
 
 function reasonWithoutRequest({ exitCode, timedOut }: AgentRun, limits: Config['limits']): string {

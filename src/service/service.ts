@@ -7,7 +7,7 @@ import { messageOf } from '../daemon/error-message.ts';
 import { prepareImages } from '../daemon/images.ts';
 import { acquireLock } from '../daemon/lock.ts';
 import { tailOf } from '../daemon/output-text.ts';
-import type { Settings } from '../daemon/settings.ts';
+import { logDirectory, type Settings } from '../daemon/settings.ts';
 import { clearReady, readReady } from '../daemon/state-files.ts';
 import type { Logger } from '../logger.ts';
 import type { ServiceManager } from './manager.ts';
@@ -15,7 +15,6 @@ import type { ServiceManager } from './manager.ts';
 const READY_TIMEOUT_MS = 120_000;
 const READY_INTERVAL_MS = 500;
 
-const logDirectory = (dataDir: string) => join(dataDir, 'logs');
 const serviceLog = (dataDir: string) => join(logDirectory(dataDir), 'service.log');
 
 async function waitingAccount(manager: ServiceManager, dataDir: string): Promise<string | undefined> {

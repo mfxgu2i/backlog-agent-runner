@@ -16,7 +16,7 @@ import { processIssue } from './process-issue.ts';
 import { removeLeftoverNetworks } from './proxy.ts';
 import { removeTree } from './remove-tree.ts';
 import { removeOldLogs } from './request-log.ts';
-import { assertNotRoot, loadSettings } from './settings.ts';
+import { assertNotRoot, loadSettings, logDirectory, workDirectory } from './settings.ts';
 import { clearCurrentIssue, clearReady, writeCurrentIssue, writeReady } from './state-files.ts';
 import { createSteps } from './steps.ts';
 
@@ -88,8 +88,8 @@ export async function start({ directory, env, backlogBaseUrl, pollSeconds }: {
   await removeLeftoverContainers(label);
   await removeLeftoverNetworks(label).catch((error: unknown) =>
     logger.warn('start', `残ったネットワークを消せませんでした: ${messageOf(error)}`));
-  const work = join(config.dataDir, 'work');
-  const logs = join(config.dataDir, 'logs');
+  const work = workDirectory(config.dataDir);
+  const logs = logDirectory(config.dataDir);
   for (const each of [work, logs]) await mkdir(each, { recursive: true });
   for (const name of await readdir(work)) await removeTree(join(work, name));
 

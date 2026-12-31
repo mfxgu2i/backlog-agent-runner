@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const USAGE_LIMIT_EXIT_CODE = 10;
+
 const text = z.string().regex(/\S/, '空白以外の文字を含めてください');
 
 const submitShape = {
