@@ -2,8 +2,7 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
-import type { Comment, Document, DocumentNode, Issue, TextFormat, User } from '../../src/daemon/backlog.ts';
-import type { PullRequestComment } from '../../src/daemon/pull-requests.ts';
+import type { Comment, Document, DocumentNode, Issue, PullRequestComment, TextFormat, User } from '../../src/daemon/backlog.ts';
 import { AI, pullRequest, type LinkedPullRequest } from './fixtures.ts';
 
 export type RecordedRequest = {

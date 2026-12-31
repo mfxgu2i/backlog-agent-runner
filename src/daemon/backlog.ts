@@ -18,6 +18,10 @@ export type PullRequest = {
   number: number; summary: string; description: string; branch: string; base: string;
   status: { id: number; name: string };
 };
+// 位置を表す4つの項目は、Backlog API のドキュメントに載っていない
+export type PullRequestComment = Comment & {
+  filePath?: string | null; position?: number | null; oldBlobId?: string | null; newBlobId?: string | null;
+};
 type Options = { query?: [string, string][]; form?: Record<string, string>; timeoutMs?: number };
 
 const TIMEOUT_MS = 30_000;
@@ -33,7 +37,7 @@ export const isRequested = (issue: Issue, ai: User) => issue.assignee?.id === ai
 export const isOpen = (pullRequest: PullRequest) => pullRequest.status.id === OPEN_PULL_REQUEST_STATUS;
 
 const repositoryPath = ({ key, repository }: ProjectConfig) => `/api/v2/projects/${key}/git/repositories/${repository}`;
-export const pullRequestsPath = (project: ProjectConfig) => `${repositoryPath(project)}/pullRequests`;
+const pullRequestsPath = (project: ProjectConfig) => `${repositoryPath(project)}/pullRequests`;
 
 export class BacklogClient {
   #baseUrl: string;
@@ -104,20 +108,11 @@ export class BacklogClient {
   }
 
   getIssueComments(issueKey: string): Promise<Comment[]> {
-    return this.getComments(`/api/v2/issues/${issueKey}/comments`);
+    return this.#comments(`/api/v2/issues/${issueKey}/comments`);
   }
 
-  async getComments<T extends Comment>(path: string): Promise<T[]> {
-    const comments = new Map<number, T>();
-    const query: [string, string][] = [['order', 'asc'], ['count', String(PAGE_SIZE)]];
-    let minId: [string, string][] = [];
-    for (;;) {
-      const page = await this.#json<T[]>('GET', path, { query: [...query, ...minId] });
-      const added = page.filter((comment) => !comments.has(comment.id));
-      if (added.length === 0) return [...comments.values()];
-      for (const comment of added) comments.set(comment.id, comment);
-      minId = [['minId', String(added.at(-1)?.id)]];
-    }
+  getPullRequestComments(project: ProjectConfig, number: number): Promise<PullRequestComment[]> {
+    return this.#comments(`${pullRequestsPath(project)}/${number}/comments`);
   }
 
   async getActiveDocuments(projectId: number): Promise<DocumentNode[]> {
@@ -185,6 +180,19 @@ export class BacklogClient {
 
   pullRequestUrl({ key, repository }: ProjectConfig, number: number): string {
     return `${this.#baseUrl}/git/${key}/${repository}/pullRequests/${number}`;
+  }
+
+  async #comments<T extends Comment>(path: string): Promise<T[]> {
+    const comments = new Map<number, T>();
+    const query: [string, string][] = [['order', 'asc'], ['count', String(PAGE_SIZE)]];
+    let minId: [string, string][] = [];
+    for (;;) {
+      const page = await this.#json<T[]>('GET', path, { query: [...query, ...minId] });
+      const added = page.filter((comment) => !comments.has(comment.id));
+      if (added.length === 0) return [...comments.values()];
+      for (const comment of added) comments.set(comment.id, comment);
+      minId = [['minId', String(added.at(-1)?.id)]];
+    }
   }
 
   async *#pagedItems<T>(path: string, query: [string, string][]): AsyncGenerator<T> {

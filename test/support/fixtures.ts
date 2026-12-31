@@ -1,7 +1,6 @@
-import type { Comment, Document, Issue, PullRequest, User } from '../../src/daemon/backlog.ts';
+import type { Comment, Document, Issue, PullRequest, PullRequestComment, User } from '../../src/daemon/backlog.ts';
 import type { ProjectConfig } from '../../src/daemon/config.ts';
 import type { IssueRequest } from '../../src/daemon/process-issue.ts';
-import type { PullRequestComment } from '../../src/daemon/pull-requests.ts';
 
 export const AI: User & { mailAddress: string } = { id: 10, name: 'AI', mailAddress: 'ai@example.com' };
 

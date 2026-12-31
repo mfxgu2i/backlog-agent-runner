@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { inspect } from 'node:util';
-import { BacklogClient, isOpen, pullRequestsPath } from '../../src/daemon/backlog.ts';
+import { BacklogClient, isOpen } from '../../src/daemon/backlog.ts';
 import { FakeBacklog } from '../support/fake-backlog.ts';
 import { AI, comment, document, issue, project, pullRequest } from '../support/fixtures.ts';
 
@@ -169,7 +169,7 @@ test('PR の件名と説明だけを置き換える', async () => {
   backlog.pullRequests = [pullRequest({ number: 4 })];
   await client.updatePullRequest(project, 4, { summary: '件名', description: '説明' });
   assert.equal(backlog.requests[0]?.method, 'PATCH');
-  assert.equal(backlog.requests[0]?.path, `${pullRequestsPath(project)}/4`);
+  assert.equal(backlog.requests[0]?.path, '/api/v2/projects/PROJ/git/repositories/website/pullRequests/4');
   assert.deepEqual(backlog.requests[0]?.body, { summary: '件名', description: '説明' });
 });
 
