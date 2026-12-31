@@ -63,7 +63,7 @@ export async function writeMaterials(directory: string, { request, ai, client }:
   const { issue, comments } = request;
   const fileNames = attachmentFileNames(issue.attachments);
   await writeFile(join(directory, 'request.md'), requestText(request, ai, fileNames));
-  await writeFile(join(directory, 'issue.md'), `# ${issue.issueKey} ${issue.summary}\n\n${issue.description}\n`);
+  await writeFile(join(directory, 'issue.md'), `# ${issue.issueKey} ${issue.summary}\n\n${issue.description ?? ''}\n`);
   await writeFile(join(directory, 'comments.md'), commentTexts(comments).join('\n'));
   const attachmentDirectory = join(directory, 'attachments');
   await mkdir(attachmentDirectory);

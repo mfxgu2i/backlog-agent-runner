@@ -144,3 +144,8 @@ test('添付ファイルがあれば、置いた名前を request.md に並べ�
     '  - \\.htaccess', '  - 8-a\\.png', '  - 9-a\\.png', '$',
   ].join('\n')));
 });
+
+test('課題の本文がなければ、issue.md には件名だけを書く', async () => {
+  await write(issueRequest({ issue: issue({ issueKey: 'PROJ-1', summary: '件名', description: null }) }));
+  assert.equal(await readFile(join(directory, 'issue.md'), 'utf8'), '# PROJ-1 件名\n\n\n');
+});
