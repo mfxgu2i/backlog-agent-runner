@@ -207,6 +207,13 @@ test('30秒で打ち切る', async (t) => {
   assert.deepEqual(mocked.mock.calls[0]?.arguments, [30_000]);
 });
 
+test('添付ファイルのダウンロードは、5分まで待つ', async (t) => {
+  const mocked = t.mock.method(AbortSignal, 'timeout');
+  backlog.attachments.set(5, new Uint8Array([1]));
+  await client.downloadAttachment('PROJ-1', 5);
+  assert.deepEqual(mocked.mock.calls[0]?.arguments, [300_000]);
+});
+
 test('ドキュメントの階層から、ゴミ箱の外にあるものだけを返す', async () => {
   backlog.activeDocuments = [{ id: 'a', name: '公式サイト', children: [{ id: 'b', name: '公開の手順' }] }];
   backlog.trashedDocuments = [{ id: 'c', name: '捨てた手順' }];

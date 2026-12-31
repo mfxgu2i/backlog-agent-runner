@@ -18,9 +18,10 @@ export type PullRequest = {
   number: number; summary: string; description: string; branch: string; base: string;
   status: { id: number; name: string };
 };
-type Options = { query?: [string, string][]; form?: Record<string, string> };
+type Options = { query?: [string, string][]; form?: Record<string, string>; timeoutMs?: number };
 
 const TIMEOUT_MS = 30_000;
+const DOWNLOAD_TIMEOUT_MS = 300_000;
 const PAGE_SIZE = 100;
 const IN_PROGRESS_ISSUE_STATUS = 2;
 const CLOSED_ISSUE_STATUS = 4;
@@ -128,7 +129,7 @@ export class BacklogClient {
   }
 
   downloadAttachment(issueKey: string, attachmentId: number): Promise<Uint8Array> {
-    return this.#send('GET', `/api/v2/issues/${issueKey}/attachments/${attachmentId}`);
+    return this.#send('GET', `/api/v2/issues/${issueKey}/attachments/${attachmentId}`, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
   }
 
   async commentAndStart(issueKey: string, comment: string): Promise<void> {
@@ -200,7 +201,7 @@ export class BacklogClient {
     return JSON.parse(new TextDecoder().decode(await this.#send(method, path, options))) as T;
   }
 
-  async #send(method: string, path: string, { query = [], form }: Options = {}): Promise<Uint8Array> {
+  async #send(method: string, path: string, { query = [], form, timeoutMs = TIMEOUT_MS }: Options = {}): Promise<Uint8Array> {
     const url = new URL(this.#baseUrl + path);
     url.search = new URLSearchParams(query).toString();
     let response: Response;
@@ -211,7 +212,7 @@ export class BacklogClient {
         headers: { 'Backlog-API-Key': this.#apiKey },
         body: form && new URLSearchParams(
           Object.entries(form).map(([name, value]) => [name, value.replace(UNSUPPORTED_CHARACTERS, '〓')])),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       body = await response.bytes();
     } catch (error) {
