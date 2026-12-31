@@ -289,7 +289,7 @@ API キーを持つプロキシが異常終了すると、その出力に API �
 - 依頼から PR の作成までが通ること
 - エージェントが `npm ci` で依存パッケージを取得でき、`allowedHosts` に書いたホストのページを `WebFetch` で読めること
 - 許可していないページを見るように課題で頼むと、見られなかったことが依頼者に伝わること
-- 見本の Dockerfile で足した Chromium と Composer が、プロキシ越しに外と通信できること
+- Chromium と、見本の Dockerfile で足した Composer が、プロキシ越しに外と通信できること
 
 Linux の常駐マシンでの動作は、Docker Desktop の中の Linux で動く Docker でしか確かめていない。
 

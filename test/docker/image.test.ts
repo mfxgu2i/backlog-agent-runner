@@ -136,6 +136,11 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
     assert.match(await dockerRun(['sh', '-c', 'file --brief /opt/agent/package.json && python3 -c "import json, struct; print(1)"']), /JSON[^]*\n1\n$/);
   });
 
+  test('Chromium でページの画像を撮れて、日本語のフォントがある', async () => {
+    const script = 'chromium --headless --no-sandbox --screenshot=/tmp/page.png "data:text/html,<h1>ok</h1>" && test -s /tmp/page.png && fc-match sans-serif:lang=ja';
+    assert.match(await dockerRun(['sh', '-c', script]), /Noto Sans CJK JP/);
+  });
+
   test('エージェントは /opt/agent を書き換えられない', async () => {
     const script = 'find /opt/agent \\( -writable -o ! -user root \\) -print';
     assert.equal(await dockerRun(['sh', '-c', script]), '');
@@ -171,13 +176,6 @@ echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'
     const built = await buildTemporaryImage(t, 'images/examples/node/Dockerfile', context);
     const script = 'cat "$HOME/.tool/state" && echo new > "$HOME/.tool/state" && touch "$HOME/.tool/added" && npm --version';
     assert.match(await dockerRun(['sh', '-c', script], [], built), /^v22\.\S+\n\d+\./);
-  });
-
-  test('Chromium の見本で、ページの画像を撮れる', async (t) => {
-    const example = 'images/examples/chromium';
-    const built = await buildTemporaryImage(t, `${example}/Dockerfile`, join(root, example));
-    const script = 'chromium --headless --no-sandbox --screenshot=/tmp/page.png "data:text/html,<h1>ok</h1>" && test -s /tmp/page.png';
-    await dockerRun(['sh', '-c', script], [], built);
   });
 
   test('PHP の見本で、Composer が動く', async (t) => {

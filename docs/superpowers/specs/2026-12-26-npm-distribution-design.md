@@ -380,7 +380,6 @@ Dockerfile を対象のリポジトリから読むことはしない。
 
 パッケージの `images/examples/` には、次の見本を入れる。
 
-- ヘッドレスの Chromium を足すもの
 - PHP と Composer を足すもの
 - Node.js のほかのバージョンに変え、依存パッケージを入れておくもの
 
@@ -444,6 +443,7 @@ JavaScript に変換するのは、Node.js が `node_modules` の中の TypeScri
 - macOS では Docker Desktop も、ログインしたときに起動する設定にしておく必要がある
 - ツールを更新しても古いバージョンのイメージは消えないので、ユーザーが Docker のコマンドで消す
 - Dockerfile を使わないプロジェクトは、依存パッケージを作業と検証のたびに取り直す
+- Chromium を使わないユーザーも、Chromium の分だけ約780MB大きいベースイメージをビルドすることになる
 
 ## 確かめ方
 
@@ -474,7 +474,7 @@ JavaScript に変換するのは、Node.js が `node_modules` の中の TypeScri
 3. Linux で同じことを行い、linger を有効にして再起動すると、ログインしなくても動き始める
 4. Docker を止めたまま常駐を起動し、あとから Docker を起動すると、依頼を待ち始める
 5. 作業の途中で常駐プロセスを強制終了すると、OS が起動し直し、途中で止まったことが課題に報告される
-6. Linux で、Chromium の見本が動く
+6. Linux で、ベースイメージの Chromium が動く
 
 ## 公開する前に行うこと
 
@@ -489,6 +489,7 @@ JavaScript に変換するのは、Node.js が `node_modules` の中の TypeScri
 
 - npm で公開し、Backlog を使うユーザーの PC とサーバーの両方で使えるようにする
 - Dockerfile の指定がなければ、ベースイメージで動かす
+- Chromium は、見本の Dockerfile ではなくベースイメージに入れる
 - 常駐は、OS の機能にユーザーの範囲で登録する
 - 作業の途中で異常終了した課題はやり直さず、途中で止まったことを報告する
 - README は、ユーザーがあとで書く
