@@ -214,7 +214,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const reported = await runOnce(scenario, scenario.assignedIssue('submit'));
 
-    assert.match(reported, /^作業を完了できませんでした。\n自動検証（.*）に合格しませんでした。\n\n```\n[\s\S]*tail-42\n```\n/);
+    assert.match(reported, /^作業を完了できませんでした。\n自動検証（.*）に合格しませんでした。\n\n( {4}.*\n)* {4}tail-42\n\n/);
     await assertNoPullRequest(scenario);
   });
 

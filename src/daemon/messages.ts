@@ -43,7 +43,7 @@ const unexpectedErrors: Record<Stage, string> = {
 const heading = (text: string, textFormat: TextFormat) => `${textFormat === 'markdown' ? '##' : '**'} ${text}`;
 
 const codeBlock = (text: string, textFormat: TextFormat) =>
-  textFormat === 'markdown' ? `\`\`\`\n${text}\n\`\`\`` : `{code}\n${text}\n{/code}`;
+  textFormat === 'markdown' ? text.replace(/^/gm, '    ') : `{code}\n${text}\n{/code}`;
 
 function reportText({ report, openItems }: AgentReport, textFormat: TextFormat): string {
   if (openItems.length === 0) return report;

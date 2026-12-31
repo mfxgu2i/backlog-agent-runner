@@ -73,11 +73,11 @@ for (const [stage, sentence] of [
 }
 
 for (const [textFormat, block] of [
-  ['markdown', '```\n1行目\n2行目\n```'], ['backlog', '{code}\n1行目\n2行目\n{/code}'],
+  ['markdown', '    1行目\n    ```\n    2行目'], ['backlog', '{code}\n1行目\n```\n2行目\n{/code}'],
 ] as const) {
   test(`検証の出力は、${textFormat} のコードブロックに入れる`, () => {
     assert.equal(
-      commentFor({ kind: 'failure', stage: '検証', reason: '理由', isExplained: true, output: '1行目\n2行目' }, textFormat),
+      commentFor({ kind: 'failure', stage: '検証', reason: '理由', isExplained: true, output: '1行目\n```\n2行目' }, textFormat),
       `作業を完了できませんでした。\n理由\n\n${block}\n\n${retry}`,
     );
   });
