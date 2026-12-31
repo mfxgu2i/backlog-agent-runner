@@ -134,3 +134,13 @@ for (const [textFormat, name] of [['markdown', 'Markdown'], ['backlog', 'Backlog
     ].join('\n'));
   });
 }
+
+test('添付ファイルがあれば、置いた名前を request.md に並べる', async () => {
+  const attachments = [{ id: 7, name: '.htaccess' }, { id: 8, name: 'a.png' }, { id: 9, name: 'a.png' }];
+  backlog.attachments = new Map(attachments.map(({ id }) => [id, new Uint8Array([id])]));
+  await write(issueRequest({ issue: issue({ attachments }) }));
+  assert.match(await readFile(join(directory, 'request.md'), 'utf8'), new RegExp([
+    '\n- 添付ファイルは、`attachments/` に次の名前で置いてある',
+    '  - \\.htaccess', '  - 8-a\\.png', '  - 9-a\\.png', '$',
+  ].join('\n')));
+});

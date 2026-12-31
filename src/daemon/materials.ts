@@ -48,10 +48,12 @@ export const commentTexts = (comments: Comment[]) => comments
   .filter((comment) => comment.content)
   .map(({ created, createdUser, content }) => `## ${localTime(created)} ${createdUser?.name ?? '（不明）'}\n\n${content}\n`);
 
-const requestText = ({ requester, requestedAt, textFormat }: IssueRequest, ai: User) => [
+const requestText = ({ requester, requestedAt, textFormat }: IssueRequest, ai: User, fileNames: string[]) => [
   `- ${requester.name} が、${localTime(requestedAt)} に依頼した`,
   `- あなたの Backlog での表示名は ${ai.name} で、この名前のコメントは、前の依頼であなたの側から送ったものである`,
   `- Backlog に送る文章は、${textFormatNames[textFormat]}で書く`,
+  ...(fileNames.length > 0 ? ['- 添付ファイルは、`attachments/` に次の名前で置いてある'] : []),
+  ...fileNames.map((name) => `  - ${name}`),
   '',
 ].join('\n');
 
@@ -59,12 +61,12 @@ export async function writeMaterials(directory: string, { request, ai, client }:
   request: IssueRequest; ai: User; client: BacklogClient;
 }): Promise<void> {
   const { issue, comments } = request;
-  await writeFile(join(directory, 'request.md'), requestText(request, ai));
+  const fileNames = attachmentFileNames(issue.attachments);
+  await writeFile(join(directory, 'request.md'), requestText(request, ai, fileNames));
   await writeFile(join(directory, 'issue.md'), `# ${issue.issueKey} ${issue.summary}\n\n${issue.description}\n`);
   await writeFile(join(directory, 'comments.md'), commentTexts(comments).join('\n'));
   const attachmentDirectory = join(directory, 'attachments');
   await mkdir(attachmentDirectory);
-  const fileNames = attachmentFileNames(issue.attachments);
   for (const [index, { id }] of issue.attachments.entries()) {
     const content = await client.downloadAttachment(issue.issueKey, id);
     await writeFile(join(attachmentDirectory, fileNames[index]!), content, { flag: 'wx' });
