@@ -6,8 +6,23 @@ import type { IssueRequest } from './process-issue.ts';
 const MAX_FILE_NAME_BYTES = 255;
 const textFormatNames: Record<TextFormat, string> = { markdown: 'Markdown', backlog: 'Backlog 記法' };
 
-export function attachmentFileName({ id, name }: { id: number; name: string }): string {
-  const prefix = `${id}-`;
+export function attachmentFileNames(attachments: { id: number; name: string }[]): string[] {
+  const numbered = new Set<number>();
+  while (true) {
+    const names = attachments.map(({ id, name }) => safeFileName(name, numbered.has(id) ? `${id}-` : ''));
+    const keys = names.map(comparisonKey);
+    const unusable = attachments.filter(({ id }, index) => !numbered.has(id)
+      && (['', '.', '..'].includes(names[index]!) || keys.filter((key) => key === keys[index]).length > 1));
+    if (unusable.length === 0) return names;
+    for (const { id } of unusable) numbered.add(id);
+  }
+}
+
+// macOS のファイルシステムは、大文字と小文字や、濁点の表し方の違いを区別しない。
+// 小文字にするだけでは、ß と ss のように同じとみなされる文字がそろわない
+const comparisonKey = (name: string) => name.normalize('NFD').toLowerCase().toUpperCase().normalize('NFD');
+
+function safeFileName(name: string, prefix: string): string {
   const safeName = name.replace(/[/\\\x00-\x1f\x7f]/g, '_');
   const room = MAX_FILE_NAME_BYTES - prefix.length;
   const extension = extname(safeName);
@@ -49,8 +64,9 @@ export async function writeMaterials(directory: string, { request, ai, client }:
   await writeFile(join(directory, 'comments.md'), commentTexts(comments).join('\n'));
   const attachmentDirectory = join(directory, 'attachments');
   await mkdir(attachmentDirectory);
-  for (const attachment of issue.attachments) {
-    const content = await client.downloadAttachment(issue.issueKey, attachment.id);
-    await writeFile(join(attachmentDirectory, attachmentFileName(attachment)), content);
+  const fileNames = attachmentFileNames(issue.attachments);
+  for (const [index, { id }] of issue.attachments.entries()) {
+    const content = await client.downloadAttachment(issue.issueKey, id);
+    await writeFile(join(attachmentDirectory, fileNames[index]!), content, { flag: 'wx' });
   }
 }

@@ -149,7 +149,7 @@ test('準備から後片付けまでを、部品をつないで進める', async
   const { workspace, origin } = await prepare();
   assert.equal(workspace.branch, 'feature/PROJ-1');
   assert.deepEqual(origin, { repositoryUrl: remote, startCommit: await git(remote, 'rev-parse', 'main') });
-  assert.equal(await readFile(join(workspace.materials, 'attachments', '7-.._a.txt'), 'utf8'), '添付の中身');
+  assert.equal(await readFile(join(workspace.materials, 'attachments', '.._a.txt'), 'utf8'), '添付の中身');
   assert.match(await readFile(join(workspace.materials, 'comments.md'), 'utf8'), /頼みます/);
   assert.match(await readFile(join(workspace.materials, 'request.md'), 'utf8'), /依頼者 が、.*に依頼した\n.*表示名は AI /);
 

@@ -44,7 +44,7 @@ describe('依頼の検知から報告まで', { concurrency: true, timeout: 600_
 
     const show = (...args: string[]) => git(scenario.remote, ...args);
     const seen = JSON.parse(await show('show', `${branch}:seen.json`));
-    assert.deepEqual(seen.attachments, [{ name: '1-hours.txt', content: '9時から18時' }]);
+    assert.deepEqual(seen.attachments, [{ name: 'hours.txt', content: '9時から18時' }]);
     assert.equal(seen.utcOffsetMinutes, new Date().getTimezoneOffset());
     const values = Object.values(seen.env).join('\n');
     for (const key of [LLM_KEY, FakeBacklog.API_KEY]) assert.ok(!values.includes(key));
