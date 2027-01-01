@@ -28,6 +28,11 @@ let lookups: LookupRequest[];
 let lookup: Lookup;
 const found: AgentResponse = { accepted: true, message: '見つかりました' };
 
+async function handleAll() {
+  let handled = true;
+  while (handled) handled = await inbox.handleNext();
+}
+
 beforeEach(async () => {
   startResults = [];
   findProblem = async () => undefined;
@@ -47,7 +52,7 @@ beforeEach(async () => {
     lookup: (request) => lookup(request),
   });
   await put(START, JSON.stringify(start));
-  await inbox.scan();
+  await inbox.handleNext();
   await Promise.all([requests, responses].map((directory) => rm(join(directory, START))));
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
@@ -57,7 +62,7 @@ const reply = async (name: string) => JSON.parse(await readFile(join(responses, 
 
 test('正しい要求を受け付けて応答する', async () => {
   await put(A, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(inbox.accepted, submit);
   assert.equal((await reply(A)).accepted, true);
   assert.deepEqual(await readdir(responses), [A]);
@@ -65,17 +70,17 @@ test('正しい要求を受け付けて応答する', async () => {
 
 test('項目が足りなければ理由を返し、出し直しを受け付ける', async () => {
   await put(A, JSON.stringify({ tool: 'submit', arguments: { description: '説明', report: '報告', openItems: [] } }));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(inbox.accepted, undefined);
   assert.match((await reply(A)).message, /title/);
   await put(B, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(inbox.accepted, submit);
 });
 
 test('空白だけの文字列は、項目の名前と理由を返して断る', async () => {
   await put(A, JSON.stringify({ tool: 'ask', arguments: { question: ' \n　' } }));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(inbox.accepted, undefined);
   const { message } = await reply(A);
   assert.match(message, /arguments\.question/);
@@ -90,11 +95,11 @@ test('形の正しい要求でも、問題があれば理由を返して断り�
     return problems.shift();
   };
   await put(A, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(inbox.accepted, undefined);
   assert.deepEqual(await reply(A), { accepted: false, message: 'コミットしていない変更があります。' });
   await put(B, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(inbox.accepted, submit);
   assert.deepEqual(checked, [submit, submit]);
 });
@@ -110,13 +115,13 @@ test('着手を受け付けても結果とはみなさず、作業を続ける�
     return undefined;
   });
   await put(A, JSON.stringify(start));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(started, 1);
   assert.equal(inbox.accepted, undefined);
   assert.deepEqual(await reply(A), { accepted: true, message: '着手を課題に知らせました。作業を進めてください。' });
 
   await put(B, JSON.stringify(start));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(started, 1);
   assert.equal((await reply(B)).accepted, true);
 });
@@ -124,25 +129,25 @@ test('着手を受け付けても結果とはみなさず、作業を続ける�
 test('着手を断る理由があれば返し、着手したとはみなさない', async () => {
   inbox = newInbox(async () => '取り消されました。');
   await put(A, JSON.stringify(start));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(await reply(A), { accepted: false, message: '取り消されました。' });
   await put(B, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(inbox.accepted, undefined);
 });
 
 test('着手を伝えていない submit は断り、着手を伝えたあとの submit を受け付ける', async () => {
   inbox = newInbox(async () => undefined);
   await put(A, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(inbox.accepted, undefined);
   const { accepted, message } = await reply(A);
   assert.equal(accepted, false);
   assert.match(message, /start/);
   await put(START, JSON.stringify(start));
-  await inbox.scan();
+  await inbox.handleNext();
   await put(B, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(inbox.accepted, submit);
 });
 
@@ -150,43 +155,43 @@ test('着手を伝えていなくても、質問は受け付ける', async () =>
   inbox = newInbox(async () => undefined);
   const ask = { tool: 'ask', arguments: { question: '質問' } };
   await put(A, JSON.stringify(ask));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(inbox.accepted, ask);
 });
 
 test('着手を課題に知らせられなければ例外を投げる', async () => {
   inbox = newInbox(async () => { throw new Error('PATCH が 500 を返しました'); });
   await put(A, JSON.stringify(start));
-  await assert.rejects(inbox.scan(), /500/);
+  await assert.rejects(inbox.handleNext(), /500/);
 });
 
 test('2つ目の要求は断り、1つ目を結果として残す', async () => {
   await put(A, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   await put(B, JSON.stringify({ tool: 'ask', arguments: { question: '質問' } }));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(inbox.accepted, submit);
   assert.equal((await reply(B)).accepted, false);
 });
 
 test('同じファイルを2回は処理しない', async () => {
   await put(A, JSON.stringify(submit));
-  await inbox.scan();
-  await inbox.scan();
+  await inbox.handleNext();
+  await inbox.handleNext();
   assert.equal((await reply(A)).accepted, true);
 });
 
 test('シンボリックリンクの中身を読まずに断る', async () => {
   await writeFile(join(outside, 'secret.json'), JSON.stringify(submit));
   await symlink(join(outside, 'secret.json'), join(requests, A));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(inbox.accepted, undefined);
   assert.equal((await reply(A)).accepted, false);
 });
 
 test('名前付きパイプがあっても止まらずに断る', { timeout: 5000 }, async () => {
   execFileSync('mkfifo', [join(requests, A)]);
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal((await reply(A)).accepted, false);
 });
 
@@ -199,7 +204,7 @@ test('ソケット、ディレクトリ、読めないファイルがあって�
   await put(C, JSON.stringify(submit));
   await chmod(join(requests, C), 0o000);
   try {
-    await inbox.scan();
+    await handleAll();
   } finally {
     server.close();
   }
@@ -210,7 +215,7 @@ test('ソケット、ディレクトリ、読めないファイルがあって�
 test('256 KiB を超える要求と、JSON でない要求を断る', async () => {
   await put(A, 'x'.repeat(256 * 1024 + 1));
   await put(B, '{');
-  await inbox.scan();
+  await handleAll();
   assert.equal((await reply(A)).accepted, false);
   assert.equal((await reply(B)).accepted, false);
 });
@@ -218,14 +223,14 @@ test('256 KiB を超える要求と、JSON でない要求を断る', async () =
 test('ちょうど 256 KiB の要求は受け付ける', async () => {
   const body = JSON.stringify(submit);
   await put(A, body + ' '.repeat(256 * 1024 - Buffer.byteLength(body)));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(inbox.accepted, submit);
 });
 
 test('名前が UUID でないファイルには応答しない', async () => {
   await put('result.json', JSON.stringify(submit));
   await put(`${A}.tmp`, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(inbox.accepted, undefined);
   assert.deepEqual(await readdir(responses), []);
 });
@@ -233,7 +238,7 @@ test('名前が UUID でないファイルには応答しない', async () => {
 test('応答を書けなければ例外を投げる', async () => {
   await rm(responses, { recursive: true });
   await put(A, JSON.stringify(submit));
-  await assert.rejects(inbox.scan(), { code: 'ENOENT' });
+  await assert.rejects(inbox.handleNext(), { code: 'ENOENT' });
 });
 
 for (const [tool, field, limit] of [
@@ -245,11 +250,11 @@ for (const [tool, field, limit] of [
       arguments: { ...(tool === 'submit' ? submit.arguments : {}), [field]: 'あ'.repeat(length) },
     });
     await put(A, request(limit + 1));
-    await inbox.scan();
+    await inbox.handleNext();
     assert.equal(inbox.accepted, undefined);
     assert.match((await reply(A)).message, new RegExp(`arguments\\.${field}`));
     await put(B, request(limit));
-    await inbox.scan();
+    await inbox.handleNext();
     assert.equal((await reply(B)).accepted, true);
   });
 }
@@ -260,7 +265,7 @@ for (const [name, openItems, field] of [
 ] as const) {
   test(`確認してほしいことに${name}がある要求は、理由を返して断る`, async () => {
     await put(A, JSON.stringify({ tool: 'submit', arguments: { ...submit.arguments, openItems } }));
-    await inbox.scan();
+    await inbox.handleNext();
     assert.equal(inbox.accepted, undefined);
     assert.match((await reply(A)).message, new RegExp(`arguments\\.${field}`));
   });
@@ -271,21 +276,29 @@ const numbered = (number: number) => `${String(number).padStart(8, '0')}-1111-41
 test('1件の依頼で処理する要求は200件までで、超えたら例外を投げる', async () => {
   inbox = newInbox(async () => undefined);
   for (let number = 0; number < 200; number += 1) await put(numbered(number), '{');
-  await inbox.scan();
-  await inbox.scan();
+  await handleAll();
   assert.equal((await readdir(responses)).length, 200);
   await put(numbered(200), JSON.stringify(submit));
-  await assert.rejects(inbox.scan(), /要求が200件を超えました/);
-  await assert.rejects(inbox.scan(), /要求が200件を超えました/);
+  await assert.rejects(inbox.handleNext(), /要求が200件を超えました/);
+  await assert.rejects(inbox.handleNext(), /要求が200件を超えました/);
   assert.equal((await readdir(responses)).length, 200);
   assert.equal(inbox.accepted, undefined);
+});
+
+test('1回に1件だけ処理し、処理するものがなければ false を返す', async () => {
+  for (const name of [A, B]) await put(name, '{');
+  assert.equal(await inbox.handleNext(), true);
+  assert.deepEqual(await readdir(responses), [A]);
+  assert.equal(await inbox.handleNext(), true);
+  assert.deepEqual((await readdir(responses)).sort(), [A, B]);
+  assert.equal(await inbox.handleNext(), false);
 });
 
 const search = { tool: 'search_project', arguments: { keyword: '公開の手順' } };
 
 test('調べる要求には結果を応答として返し、作業を続けさせる', async () => {
   await put(A, JSON.stringify(search));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(lookups, [search]);
   assert.deepEqual(await reply(A), found);
   assert.equal(inbox.accepted, undefined);
@@ -294,7 +307,7 @@ test('調べる要求には結果を応答として返し、作業を続けさ�
 for (const id of ['PROJ-12', 'PROJ_2-1', '01a2b3c4d5e6f708192a3b4c5d6e7f80']) {
   test(`${id} を読む要求で start を省くと、0として扱う`, async () => {
     await put(A, JSON.stringify({ tool: 'read_project', arguments: { id } }));
-    await inbox.scan();
+    await inbox.handleNext();
     assert.deepEqual(lookups, [{ tool: 'read_project', arguments: { id, start: 0 } }]);
   });
 }
@@ -309,7 +322,7 @@ for (const [field, tool, args] of [
 ] as const) {
   test(`${field} の形が違う要求（${JSON.stringify(args).slice(0, 50)}）は、調べずに理由を返す`, async () => {
     await put(A, JSON.stringify({ tool, arguments: args }));
-    await inbox.scan();
+    await inbox.handleNext();
     assert.deepEqual(lookups, []);
     const { accepted, message } = await reply(A);
     assert.equal(accepted, false);
@@ -322,13 +335,13 @@ test('着手を伝えていなくても、調べる要求は処理する', async
     start: async () => undefined, findProblem: async () => undefined, lookup: (request) => lookup(request),
   });
   await put(A, JSON.stringify(search));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(await reply(A), found);
 });
 
 test('200文字の keyword は受け付ける', async () => {
   await put(A, JSON.stringify({ tool: 'search_project', arguments: { keyword: 'あ'.repeat(200) } }));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.equal(lookups.length, 1);
 });
 
@@ -336,18 +349,18 @@ test('調べる要求が断られても、submit は受け付ける', async () =
   const refused: AgentResponse = { accepted: false, message: '調べられませんでした' };
   lookup = async () => refused;
   await put(A, JSON.stringify(search));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(await reply(A), refused);
   await put(B, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(inbox.accepted, submit);
 });
 
 test('submit を受け付けたあとは、調べる要求も断る', async () => {
   await put(A, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   await put(B, JSON.stringify(search));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(lookups, []);
   assert.equal((await reply(B)).accepted, false);
 });
@@ -355,14 +368,14 @@ test('submit を受け付けたあとは、調べる要求も断る', async () =
 test('調べられないプロジェクトでは、調べる要求を断り、submit は受け付ける', async () => {
   inbox = newInbox(async () => undefined);
   await put(A, JSON.stringify(search));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(await reply(A), {
     accepted: false, message: 'このプロジェクトでは、課題とドキュメントを調べられません。',
   });
   await put(START, JSON.stringify(start));
-  await inbox.scan();
+  await inbox.handleNext();
   await put(B, JSON.stringify(submit));
-  await inbox.scan();
+  await inbox.handleNext();
   assert.deepEqual(inbox.accepted, submit);
 });
 
@@ -378,7 +391,7 @@ test('調べる要求は、同時に始めず1件ずつ処理する', async () =
   };
   await put(A, JSON.stringify(search));
   await put(B, JSON.stringify(search));
-  await inbox.scan();
+  await handleAll();
   assert.equal(most, 1);
   assert.equal((await readdir(responses)).length, 2);
 });

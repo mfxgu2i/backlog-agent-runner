@@ -388,6 +388,55 @@ test('コミットし忘れた変更があれば submit を断り、コミット
   assert.equal(second.accepted, true);
 });
 
+const submitRepeatedly = `
+  (async () => {
+    const submit = ${JSON.stringify({ tool: 'submit', arguments: submitted })};
+    fs.writeFileSync(mounts['/work/repo'] + '/forgotten.txt', '');
+    await start();
+    const responses = [1, 2, 3, 4].map((each) => request(submit, String(each).repeat(8) + '-1111-4111-8111-111111111111.json'));
+    while (!responses.some((each) => fs.existsSync(each))) await sleep(20);
+    process.exit(3);
+  })();
+`;
+const bundleCount = async () => (await dockerCalls()).filter(([command, ...args]) =>
+  command === 'create' && args.some((each) => each.startsWith('backlog-agent-bundle-'))).length;
+
+test('submit が続けて出されても、確認の合間に課題を取得し直し、担当者が変わっていれば残りを確かめない', { timeout: 20_000 }, async () => {
+  config.pollSeconds = 0.1;
+  const { workspace } = await prepare();
+  await useDocker(submitRepeatedly);
+  const running = steps.runAgent(request, workspace);
+  while (await bundleCount() === 0) await sleep(20);
+  reassign();
+  assert.equal((await running).cancelled, true);
+  assert.equal(await bundleCount(), 1);
+});
+
+for (const [name, minutes, checks] of [
+  ['過ぎるまでは、残りの submit も確かめる', 4, 4], ['過ぎたら、残りの submit を確かめない', 5, 1],
+] as const) {
+  test(`作業の時間の上限から5分を${name}`, { timeout: 20_000 }, async () => {
+    const { workspace } = await prepare();
+    await useDocker(submitRepeatedly);
+    const running = steps.runAgent(request, workspace);
+    while (await bundleCount() === 0) await sleep(20);
+    const later = performance.now() + (config.limits.workMinutes + minutes) * 60_000;
+    const clock = mock.method(performance, 'now', () => later);
+    try {
+      assert.equal((await running).accepted, undefined);
+      assert.equal(await bundleCount(), checks);
+    } finally {
+      clock.mock.restore();
+    }
+  });
+}
+
+test('コンテナの用意がすぐに失敗しても、常駐プロセスを落とさずに例外を投げる', async () => {
+  const { workspace } = await prepare();
+  process.env.PATH = '/nonexistent';
+  await assert.rejects(steps.runAgent(request, workspace), /ENOENT/);
+});
+
 test('コンテナが終わる直前の要求も受け付ける', async () => {
   const { workspace } = await prepare();
   await useDocker(`
@@ -396,6 +445,17 @@ test('コンテナが終わる直前の要求も受け付ける', async () => {
   `);
   const run = await steps.runAgent(request, workspace);
   assert.deepEqual(run, { accepted: { tool: 'ask', arguments: { question: '質問' } }, exitCode: 1, timedOut: false, cancelled: false });
+});
+
+test('コンテナが終わったときに要求がいくつか残っていても、受け付けるまで順に処理する', { timeout: 20_000 }, async () => {
+  const { workspace } = await prepare();
+  await useDocker(`
+    for (const each of ['1', '2', '3']) request({ tool: 'ask', arguments: {} }, each.repeat(8) + '-1111-4111-8111-111111111111.json');
+    request({ tool: 'ask', arguments: { question: '質問' } }, '44444444-1111-4111-8111-111111111111.json');
+    process.exit(1);
+  `);
+  const { accepted } = await steps.runAgent(request, workspace);
+  assert.deepEqual(accepted, { tool: 'ask', arguments: { question: '質問' } });
 });
 
 const searchThenSubmit = `

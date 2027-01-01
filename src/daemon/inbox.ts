@@ -37,13 +37,14 @@ export class RequestInbox {
     return this.#accepted;
   }
 
-  async scan(): Promise<void> {
-    for (const name of await readdir(this.#directories.requests)) {
-      if (!REQUEST_NAME.test(name) || this.#seen.has(name)) continue;
-      if (this.#seen.size >= MAX_REQUESTS) throw new Error(`要求が${MAX_REQUESTS}件を超えました`);
-      this.#seen.add(name);
-      await this.#respond(name, await this.#handle(name));
-    }
+  async handleNext(): Promise<boolean> {
+    const names = await readdir(this.#directories.requests);
+    const name = names.find((each) => REQUEST_NAME.test(each) && !this.#seen.has(each));
+    if (name === undefined) return false;
+    if (this.#seen.size >= MAX_REQUESTS) throw new Error(`要求が${MAX_REQUESTS}件を超えました`);
+    this.#seen.add(name);
+    await this.#respond(name, await this.#handle(name));
+    return true;
   }
 
   async #handle(name: string): Promise<AgentResponse> {

@@ -33,7 +33,7 @@ async function connect(env: Record<string, string>): Promise<Client> {
 
 async function scanRepeatedly(signal: AbortSignal) {
   while (!signal.aborted) {
-    await inbox.scan();
+    await inbox.handleNext();
     await sleep(50);
   }
 }
@@ -146,7 +146,7 @@ test('応答が置かれるまで待ち、要求は書き終えた形だけを�
   assert.equal(names.length, 1);
   assert.match(names[0]!, /^[0-9a-f-]{36}\.json$/);
   assert.deepEqual(await readdir(responses), []);
-  await inbox.scan();
+  await inbox.handleNext();
   assert.notEqual((await call).isError, true);
 });
 

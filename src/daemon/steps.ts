@@ -24,6 +24,7 @@ import { verify } from './verify.ts';
 
 const SCAN_INTERVAL_MS = 1000;
 const MINUTE_MS = 60_000;
+const REQUEST_GRACE_MS = 5 * MINUTE_MS;
 const KINDS_WITH_LATE_COMMENTS: Outcome['kind'][] = ['pullRequest', 'noChange'];
 
 async function runUntilAccepted(
@@ -32,13 +33,18 @@ async function runUntilAccepted(
 ): Promise<ContainerResult> {
   const stop = new AbortController();
   const running = runContainerBehindProxy(options, stop.signal);
+  // Date だと、スリープや時刻の変更で、コンテナの時間の上限より先に期限が来ることがある
+  const deadline = performance.now() + options.timeoutMs + REQUEST_GRACE_MS;
+  const waitForEnd = () => Promise.race([running.then(() => true), sleep(SCAN_INTERVAL_MS, false)]);
   let nextCheck = Date.now() + watch.intervalMs;
   try {
-    let hasEnded = false;
-    while (!hasEnded && !inbox.accepted && !watch.isCancelled()) {
-      hasEnded = await Promise.race([running.then(() => true), sleep(SCAN_INTERVAL_MS, false)]);
-      await inbox.scan();
-      if (hasEnded || inbox.accepted || watch.isCancelled() || Date.now() < nextCheck) continue;
+    let hasEnded = await waitForEnd();
+    while (!inbox.accepted && !watch.isCancelled() && performance.now() < deadline) {
+      if (!await inbox.handleNext()) {
+        if (hasEnded) break;
+        hasEnded = await waitForEnd();
+      }
+      if (inbox.accepted || watch.isCancelled() || Date.now() < nextCheck) continue;
       await watch.check();
       nextCheck = Date.now() + watch.intervalMs;
     }
